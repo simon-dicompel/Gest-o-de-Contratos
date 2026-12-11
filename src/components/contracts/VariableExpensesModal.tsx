@@ -52,11 +52,8 @@ export const VariableExpensesModal: React.FC<Props> = ({ contract, isOpen, onClo
     }));
   };
 
-  const handleSave = () => {
-    if (userRole === 'viewer') {
-      alert('Operação não permitida: Perfil de Consulta não pode alterar valores.');
-      return;
-    }
+  const handleSave = async () => {
+    if (userRole === 'viewer') return;
 
     const updatedList: MonthlyExpense[] = [];
     for (let m = 1; m <= 12; m++) {
@@ -70,7 +67,7 @@ export const VariableExpensesModal: React.FC<Props> = ({ contract, isOpen, onClo
       });
     }
 
-    updateVariableExpenses(contract.id, updatedList);
+    await updateVariableExpenses(contract.id, updatedList);
     onClose();
   };
 
@@ -193,14 +190,16 @@ export const VariableExpensesModal: React.FC<Props> = ({ contract, isOpen, onClo
           >
             Cancelar
           </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
-          >
-            <Save className="w-4 h-4" />
-            <span>Gravar Histórico Mensal</span>
-          </button>
+          {userRole === 'admin' && (
+            <button
+              type="button"
+              onClick={handleSave}
+              className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
+            >
+              <Save className="w-4 h-4" />
+              <span>Gravar Histórico Mensal</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

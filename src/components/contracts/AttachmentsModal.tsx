@@ -18,22 +18,15 @@ export const AttachmentsModal: React.FC<Props> = ({ contract, isOpen, onClose })
 
   if (!isOpen || !contract) return null;
 
-  const handleFileUpload = (e: React.FormEvent) => {
+  const handleFileUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (userRole === 'viewer') {
-      alert('Operação não permitida: Perfil de Consulta não pode adicionar anexos.');
-      return;
-    }
-
-    if (!docName.trim() && !selectedFile) {
-      alert('Por favor, informe o nome ou selecione um arquivo.');
-      return;
-    }
+    if (userRole === 'viewer') return;
+    if (!docName.trim() && !selectedFile) return;
 
     const name = docName.trim() || selectedFile?.name || 'Documento_Anexo.pdf';
     const size = selectedFile ? `${(selectedFile.size / 1024).toFixed(1)} KB` : '1.2 MB';
 
-    addAttachment(contract.id, {
+    await addAttachment(contract.id, {
       name,
       type: docType,
       size,

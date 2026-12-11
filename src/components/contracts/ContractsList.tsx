@@ -164,13 +164,10 @@ export const ContractsList: React.FC = () => {
   }, [contracts, filters]);
 
   // Handle duplicate
-  const handleDuplicate = (c: Contract) => {
-    if (userRole === 'viewer') {
-      alert('Operação não permitida: Perfil de Consulta não pode duplicar contratos.');
-      return;
-    }
+  const handleDuplicate = async (c: Contract) => {
+    if (userRole === 'viewer') return;
     const { id, createdAt, updatedAt, ...rest } = c;
-    addContract({
+    await addContract({
       ...rest,
       serviceDescription: `${c.serviceDescription} (Cópia)`,
       supplier: c.supplier,
@@ -179,13 +176,10 @@ export const ContractsList: React.FC = () => {
   };
 
   // Handle delete
-  const handleDelete = (id: string, name: string) => {
-    if (userRole === 'viewer') {
-      alert('Operação não permitida: Perfil de Consulta não pode excluir contratos.');
-      return;
-    }
+  const handleDelete = async (id: string, name: string) => {
+    if (userRole === 'viewer') return;
     if (window.confirm(`Tem certeza que deseja excluir o contrato "${name}"? Esta ação é irreversível.`)) {
-      deleteContract(id);
+      await deleteContract(id);
       setOpenActionId(null);
     }
   };
@@ -229,30 +223,29 @@ export const ContractsList: React.FC = () => {
             <span>Imprimir / PDF</span>
           </button>
 
-          <button
-            onClick={() => setIsImportModalOpen(true)}
-            className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
-            title="Importar contratos em lote via Excel (.xlsx)"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-blue-600" />
-            <span>Importar Planilha</span>
-          </button>
+          {userRole === 'admin' && (
+            <>
+              <button
+                onClick={() => setIsImportModalOpen(true)}
+                className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
+                title="Importar contratos em lote via Excel (.xlsx)"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-blue-600" />
+                <span>Importar Planilha</span>
+              </button>
 
-          <button
-            onClick={() => {
-              if (userRole === 'viewer') {
-                alert('Apenas usuários com perfil de Administrador podem cadastrar novos contratos.');
-                return;
-              }
-              setEditingContract(null);
-              setIsContractModalOpen(true);
-            }}
-            disabled={userRole === 'viewer'}
-            className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Novo Contrato</span>
-          </button>
+              <button
+                onClick={() => {
+                  setEditingContract(null);
+                  setIsContractModalOpen(true);
+                }}
+                className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Novo Contrato</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -479,8 +472,11 @@ export const ContractsList: React.FC = () => {
                       {/* Star Favorite */}
                       <td className="py-3 px-3 text-center">
                         <button
-                          onClick={() => toggleFavorite(c.id)}
-                          className="text-slate-300 hover:text-amber-500 transition-colors"
+                          onClick={() => {
+                            if (userRole === 'admin') toggleFavorite(c.id);
+                          }}
+                          disabled={userRole !== 'admin'}
+                          className="text-slate-300 hover:text-amber-500 disabled:cursor-default transition-colors"
                         >
                           <Star
                             className={`w-4 h-4 ${

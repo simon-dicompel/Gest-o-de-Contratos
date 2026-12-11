@@ -78,6 +78,19 @@ export interface AuditLog {
 
 export type UserRole = 'admin' | 'viewer';
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+export interface UserRecord extends AuthUser {
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface FilterState {
   search: string;
   unit: string; // 'ALL' | 'Matriz Simon' | 'Filial Dicompel' | 'Compartilhado'

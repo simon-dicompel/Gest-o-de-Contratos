@@ -82,8 +82,8 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
     }
   }, [contractToEdit, isOpen, categories]);
 
-  const handleAddCustomCategory = () => {
-    const result = addCategory(newCategoryName);
+  const handleAddCustomCategory = async () => {
+    const result = await addCategory(newCategoryName);
     if (result.success && result.category) {
       setCategory(result.category);
       setNewCategoryName('');
@@ -102,16 +102,14 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (userRole === 'viewer') {
-      alert('Operação não permitida: Usuários com perfil de Consulta possuem permissão apenas de leitura.');
       return;
     }
 
     if (!supplier.trim() || !serviceDescription.trim()) {
-      alert('Por favor, preencha o fornecedor e a descrição do serviço.');
       return;
     }
 
@@ -120,7 +118,7 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
     const safeDueDay = Math.min(31, Math.max(1, Number(invoiceDueDay) || 10));
 
     if (contractToEdit) {
-      updateContract(contractToEdit.id, {
+      await updateContract(contractToEdit.id, {
         unit,
         contractNumber: contractNumber.trim() || `CTR-${supplier.slice(0, 4).toUpperCase()}-${Date.now().toString().slice(-4)}`,
         invoiceDueDay: safeDueDay,
@@ -138,7 +136,7 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
         isVariable,
       });
     } else {
-      addContract({
+      await addContract({
         unit,
         contractNumber: contractNumber.trim() || `CTR-${supplier.slice(0, 4).toUpperCase()}-${Date.now().toString().slice(-4)}`,
         invoiceDueDay: safeDueDay,
@@ -586,13 +584,15 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
             >
               Cancelar
             </button>
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
-            >
-              <CheckCircle className="w-4 h-4" />
-              <span>{contractToEdit ? 'Salvar Alterações' : 'Cadastrar Contrato'}</span>
-            </button>
+            {userRole === 'admin' && (
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
+              >
+                <CheckCircle className="w-4 h-4" />
+                <span>{contractToEdit ? 'Salvar Alterações' : 'Cadastrar Contrato'}</span>
+              </button>
+            )}
           </div>
         </form>
       </div>

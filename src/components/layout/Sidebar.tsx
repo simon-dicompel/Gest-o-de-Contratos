@@ -15,12 +15,13 @@ import { useApp } from '../../context/AppContext';
 import { formatCurrency } from '../../utils/formatters';
 
 export const Sidebar: React.FC = () => {
-  const { 
-    activeTab, 
-    setActiveTab, 
-    unreadAlertsCount, 
-    activeContractsCount, 
-    totalMonthly 
+  const {
+    activeTab,
+    setActiveTab,
+    unreadAlertsCount,
+    activeContractsCount,
+    totalMonthly,
+    userRole,
   } = useApp();
 
   const navItems = [
@@ -29,12 +30,14 @@ export const Sidebar: React.FC = () => {
       label: 'Dashboard Geral',
       icon: LayoutDashboard,
       badge: null,
+      adminOnly: false,
     },
     {
       id: 'contracts',
       label: 'Contratos de TI',
       icon: FileText,
       badge: activeContractsCount,
+      adminOnly: false,
     },
     {
       id: 'expirations',
@@ -42,26 +45,30 @@ export const Sidebar: React.FC = () => {
       icon: CalendarClock,
       badge: unreadAlertsCount > 0 ? unreadAlertsCount : null,
       badgeColor: 'bg-rose-500 text-white',
+      adminOnly: false,
     },
     {
       id: 'reports',
       label: 'Relatórios & Custos',
       icon: BarChart3,
       badge: null,
+      adminOnly: false,
     },
     {
       id: 'audit',
       label: 'Log de Auditoria',
       icon: History,
       badge: null,
+      adminOnly: true,
     },
     {
       id: 'settings',
-      label: 'Backup & Importação',
+      label: 'Usuários & Config.',
       icon: Database,
       badge: null,
+      adminOnly: true,
     },
-  ];
+  ].filter((item) => !item.adminOnly || userRole === 'admin');
 
   return (
     <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col shrink-0 border-r border-slate-800 select-none">

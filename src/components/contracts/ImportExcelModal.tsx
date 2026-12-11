@@ -48,19 +48,25 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
     }
   };
 
-  const handleConfirmImport = () => {
+  const handleConfirmImport = async () => {
     if (userRole === 'viewer') {
-      alert('Operação não permitida: Perfil de Consulta não pode importar contratos.');
       return;
     }
 
     if (parsedData.length === 0) return;
 
-    const res = importContractsList(parsedData);
-    setSuccessMessage(`Importação concluída com sucesso! ${res.added} novos contratos adicionados.`);
-    setTimeout(() => {
-      onClose();
-    }, 1400);
+    setLoading(true);
+    try {
+      const res = await importContractsList(parsedData);
+      setSuccessMessage(`Importação concluída com sucesso! ${res.added} novos contratos adicionados.`);
+      setTimeout(() => {
+        onClose();
+      }, 1400);
+    } catch (err) {
+      setParseErrors([err instanceof Error ? err.message : 'Erro ao importar contratos.']);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
