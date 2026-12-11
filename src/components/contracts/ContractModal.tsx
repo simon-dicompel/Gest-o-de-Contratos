@@ -1,0 +1,601 @@
+import React, { useState, useEffect } from 'react';
+import { X, Calendar, DollarSign, FileText, CheckCircle, Info, Plus, Check } from 'lucide-react';
+import { Contract, ContractCategory, ContractStatus, BillingCycle, CompanyUnit } from '../../types';
+import { useApp } from '../../context/AppContext';
+
+interface Props {
+  contractToEdit?: Contract | null;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+const BILLING_CYCLES: BillingCycle[] = ['Mensal', 'Trimestral', 'Semestral', 'Anual'];
+const STATUSES: ContractStatus[] = ['Ativo', 'Suspenso', 'Cancelado'];
+
+export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose }) => {
+  const { addContract, updateContract, userRole, categories, addCategory } = useApp();
+
+  const [unit, setUnit] = useState<CompanyUnit>('Matriz Simon');
+  const [contractNumber, setContractNumber] = useState('');
+  const [invoiceDueDay, setInvoiceDueDay] = useState<number>(10);
+  const [category, setCategory] = useState<ContractCategory>(categories[0] || 'Link de Dados');
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [supplier, setSupplier] = useState('');
+  const [serviceDescription, setServiceDescription] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [isIndeterminate, setIsIndeterminate] = useState(false);
+  const [monthlyValue, setMonthlyValue] = useState<string>('');
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>('Mensal');
+  const [quantity, setQuantity] = useState<number>(1);
+  const [status, setStatus] = useState<ContractStatus>('Ativo');
+  const [observations, setObservations] = useState('');
+  const [isVariable, setIsVariable] = useState(false);
+
+  const availableCategories = React.useMemo(() => {
+    if (contractToEdit?.category && !categories.includes(contractToEdit.category)) {
+      return [...categories, contractToEdit.category];
+    }
+    return categories;
+  }, [categories, contractToEdit]);
+
+  useEffect(() => {
+    setIsAddingCategory(false);
+    setNewCategoryName('');
+    setCategoryError(null);
+
+    if (contractToEdit) {
+      setUnit(contractToEdit.unit || 'Matriz Simon');
+      setContractNumber(contractToEdit.contractNumber || '');
+      setInvoiceDueDay(contractToEdit.invoiceDueDay || 10);
+      setCategory(contractToEdit.category);
+      setSupplier(contractToEdit.supplier);
+      setServiceDescription(contractToEdit.serviceDescription);
+      setStartDate(contractToEdit.startDate);
+      setIsIndeterminate(contractToEdit.isIndeterminate || contractToEdit.endDate === 'INDETERMINADO');
+      setEndDate(contractToEdit.endDate === 'INDETERMINADO' ? '' : contractToEdit.endDate);
+      setMonthlyValue(contractToEdit.monthlyValue.toString());
+      setBillingCycle(contractToEdit.billingCycle);
+      setQuantity(contractToEdit.quantity || 1);
+      setStatus(contractToEdit.status);
+      setObservations(contractToEdit.observations || '');
+      setIsVariable(contractToEdit.isVariable || false);
+    } else {
+      // Defaults for new contract
+      setUnit('Matriz Simon');
+      setContractNumber('');
+      setInvoiceDueDay(10);
+      setCategory(categories[0] || 'Link de Dados');
+      setSupplier('');
+      setServiceDescription('');
+      setStartDate(new Date().toISOString().split('T')[0]);
+      setEndDate('');
+      setIsIndeterminate(false);
+      setMonthlyValue('');
+      setBillingCycle('Mensal');
+      setQuantity(1);
+      setStatus('Ativo');
+      setObservations('');
+      setIsVariable(false);
+    }
+  }, [contractToEdit, isOpen, categories]);
+
+  const handleAddCustomCategory = () => {
+    const result = addCategory(newCategoryName);
+    if (result.success && result.category) {
+      setCategory(result.category);
+      setNewCategoryName('');
+      setCategoryError(null);
+      setIsAddingCategory(false);
+    } else if (result.category) {
+      // Already existed: select it and close
+      setCategory(result.category);
+      setNewCategoryName('');
+      setCategoryError(null);
+      setIsAddingCategory(false);
+    } else {
+      setCategoryError(result.error || 'Não foi possível cadastrar a categoria.');
+    }
+  };
+
+  if (!isOpen) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (userRole === 'viewer') {
+      alert('Operação não permitida: Usuários com perfil de Consulta possuem permissão apenas de leitura.');
+      return;
+    }
+
+    if (!supplier.trim() || !serviceDescription.trim()) {
+      alert('Por favor, preencha o fornecedor e a descrição do serviço.');
+      return;
+    }
+
+    const numValue = parseFloat(monthlyValue.replace(',', '.')) || 0;
+    const finalEndDate = isIndeterminate ? 'INDETERMINADO' : (endDate || 'INDETERMINADO');
+    const safeDueDay = Math.min(31, Math.max(1, Number(invoiceDueDay) || 10));
+
+    if (contractToEdit) {
+      updateContract(contractToEdit.id, {
+        unit,
+        contractNumber: contractNumber.trim() || `CTR-${supplier.slice(0, 4).toUpperCase()}-${Date.now().toString().slice(-4)}`,
+        invoiceDueDay: safeDueDay,
+        category,
+        supplier: supplier.trim(),
+        serviceDescription: serviceDescription.trim(),
+        startDate,
+        endDate: finalEndDate,
+        isIndeterminate,
+        monthlyValue: numValue,
+        billingCycle,
+        quantity: Math.max(1, quantity),
+        status,
+        observations: observations.trim(),
+        isVariable,
+      });
+    } else {
+      addContract({
+        unit,
+        contractNumber: contractNumber.trim() || `CTR-${supplier.slice(0, 4).toUpperCase()}-${Date.now().toString().slice(-4)}`,
+        invoiceDueDay: safeDueDay,
+        category,
+        supplier: supplier.trim(),
+        serviceDescription: serviceDescription.trim(),
+        startDate,
+        endDate: finalEndDate,
+        isIndeterminate,
+        monthlyValue: numValue,
+        billingCycle,
+        quantity: Math.max(1, quantity),
+        status,
+        observations: observations.trim(),
+        isVariable,
+        attachments: [],
+        isFavorite: false,
+      });
+    }
+
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+              <FileText className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                {contractToEdit ? 'Editar Contrato' : 'Novo Contrato de TI'}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Preencha os dados do fornecedor, ciclo de pagamento e vencimento
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Form Body */}
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+          {/* Unidade & Número de Contrato */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Unidade / Empresa *
+              </label>
+              <select
+                value={unit}
+                onChange={(e) => setUnit(e.target.value as CompanyUnit)}
+                className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              >
+                <option value="Matriz Simon">Matriz Simon</option>
+                <option value="Filial Dicompel">Filial Dicompel</option>
+                <option value="Compartilhado">Compartilhado (Corporativo)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Número do Contrato do Serviço *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Ex: SIMON-VIV-2024/09, DICOMP-DCN-2025/14..."
+                value={contractNumber}
+                onChange={(e) => setContractNumber(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Categoria & Fornecedor */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Categoria do Contrato *
+                </label>
+                {userRole === 'admin' && !isAddingCategory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAddingCategory(true);
+                      setCategoryError(null);
+                    }}
+                    className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Cadastrar tipo</span>
+                  </button>
+                )}
+              </div>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as ContractCategory)}
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              >
+                {availableCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+
+              {isAddingCategory && (
+                <div className="mt-2 p-2.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70 space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-blue-800 dark:text-blue-300">
+                    Novo tipo / categoria de contrato
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder="Ex: Segurança Eletrônica, Backup..."
+                      value={newCategoryName}
+                      onChange={(e) => {
+                        setNewCategoryName(e.target.value);
+                        if (categoryError) setCategoryError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleAddCustomCategory();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setIsAddingCategory(false);
+                          setNewCategoryName('');
+                          setCategoryError(null);
+                        }
+                      }}
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-md border border-blue-200 dark:border-blue-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomCategory}
+                      className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-md flex items-center gap-1 transition-colors shrink-0"
+                      title="Salvar novo tipo de contrato"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Salvar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddingCategory(false);
+                        setNewCategoryName('');
+                        setCategoryError(null);
+                      }}
+                      className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md hover:bg-white/60 dark:hover:bg-slate-800 transition-colors shrink-0"
+                      title="Cancelar"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {categoryError && (
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                      {categoryError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Fornecedor *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Ex: Vivo, TD Synnex, Fujita Sistemas, Claro..."
+                value={supplier}
+                onChange={(e) => setSupplier(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Descrição do Serviço */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Descrição do Serviço *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="Ex: Link Dedicado 500Mbps, Licenciamento M365 CSP, Suporte ERP..."
+              value={serviceDescription}
+              onChange={(e) => setServiceDescription(e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            />
+          </div>
+
+          {/* Vencimento da Fatura do Mês & Valores */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Dia Venc. da Fatura *
+              </label>
+              <div className="relative">
+                <input
+                  type="number"
+                  min="1"
+                  max="31"
+                  required
+                  placeholder="10"
+                  value={invoiceDueDay}
+                  onChange={(e) => setInvoiceDueDay(parseInt(e.target.value, 10) || 10)}
+                  className="w-full px-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                />
+              </div>
+              <span className="text-[10px] text-slate-400 block mt-0.5">Ex: Todo dia 10</span>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Valor Mensal (R$) *
+              </label>
+              <div className="relative">
+                <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">R$</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  placeholder="0,00"
+                  value={monthlyValue}
+                  onChange={(e) => setMonthlyValue(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Ciclo de Cobrança
+              </label>
+              <select
+                value={billingCycle}
+                onChange={(e) => setBillingCycle(e.target.value as BillingCycle)}
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              >
+                {BILLING_CYCLES.map((cycle) => (
+                  <option key={cycle} value={cycle}>
+                    {cycle}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Quantidade
+              </label>
+              <input
+                type="number"
+                min="1"
+                value={quantity}
+                onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Datas & Regra Especial de Vencimento Indeterminado */}
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                Vigência & Vencimento
+              </span>
+
+              {/* Checkbox Vencimento Indeterminado */}
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={isIndeterminate}
+                  onChange={(e) => {
+                    setIsIndeterminate(e.target.checked);
+                    if (e.target.checked) setEndDate('');
+                  }}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
+                />
+                <span>Vencimento Indeterminado (sem alerta de prazo)</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                  Data de Início
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                  Data de Vencimento
+                </label>
+                {isIndeterminate ? (
+                  <div className="px-3 py-1.5 text-xs rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 font-mono font-bold">
+                    INDETERMINADO (Regra Especial)
+                  </div>
+                ) : (
+                  <input
+                    type="date"
+                    required={!isIndeterminate}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Valores, Quantidade e Ciclo */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Valor Mensal (R$) *
+              </label>
+              <div className="relative">
+                <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">R$</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  placeholder="0,00"
+                  value={monthlyValue}
+                  onChange={(e) => setMonthlyValue(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Ciclo de Cobrança
+              </label>
+              <select
+                value={billingCycle}
+                onChange={(e) => setBillingCycle(e.target.value as BillingCycle)}
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              >
+                {BILLING_CYCLES.map((cycle) => (
+                  <option key={cycle} value={cycle}>
+                    {cycle}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Quantidade (Links / Licenças)
+              </label>
+              <input
+                type="number"
+                min="1"
+                value={quantity}
+                onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Regra Especial: Contrato Variável & Status */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700/60 bg-slate-50 dark:bg-slate-800/40">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isVariable}
+                  onChange={(e) => setIsVariable(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4 mt-0.5"
+                />
+                <div>
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">
+                    Contrato com Valor Variável
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5 leading-snug">
+                    Permite lançar faturamentos diferentes a cada mês (Ex: Fujita ERP, Neogrid, Impressoras).
+                  </span>
+                </div>
+              </label>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Status Operacional
+              </label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as ContractStatus)}
+                className="w-full px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              >
+                {STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Observações */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Observações Gerais & Cláusulas
+            </label>
+            <textarea
+              rows={3}
+              placeholder="Ex: SLA de atendimento, franquia de páginas, índice de reajuste contratual (IPCA/IGPM)..."
+              value={observations}
+              onChange={(e) => setObservations(e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none resize-none"
+            />
+          </div>
+
+          {/* Footer Actions */}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
+            >
+              <CheckCircle className="w-4 h-4" />
+              <span>{contractToEdit ? 'Salvar Alterações' : 'Cadastrar Contrato'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

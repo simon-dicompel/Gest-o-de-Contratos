@@ -1,0 +1,8 @@
+{
+  "name": "Gestão de Contratos & Custos TI",
+  "description": "Plataforma corporativa para gestão de contratos, fornecedores, custos mensais recorrentes de TI e controle de vencimentos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
