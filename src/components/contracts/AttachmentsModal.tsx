@@ -11,7 +11,7 @@ interface Props {
 }
 
 export const AttachmentsModal: React.FC<Props> = ({ contract, isOpen, onClose }) => {
-  const { addAttachment, removeAttachment, userRole } = useApp();
+  const { addAttachment, removeAttachment, canManageContracts } = useApp();
   const [docName, setDocName] = useState('');
   const [docType, setDocType] = useState<ContractAttachment['type']>('pdf');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -20,7 +20,7 @@ export const AttachmentsModal: React.FC<Props> = ({ contract, isOpen, onClose })
 
   const handleFileUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (userRole === 'viewer') return;
+    if (!canManageContracts) return;
     if (!docName.trim() && !selectedFile) return;
 
     const name = docName.trim() || selectedFile?.name || 'Documento_Anexo.pdf';
@@ -79,7 +79,7 @@ export const AttachmentsModal: React.FC<Props> = ({ contract, isOpen, onClose })
         {/* Body */}
         <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
           {/* Upload Form */}
-          {userRole === 'admin' && (
+          {canManageContracts && (
             <form onSubmit={handleFileUpload} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-3">
               <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">
                 Anexar Novo Arquivo (PDF, Contrato, Boleto, Aditivo)
@@ -172,7 +172,7 @@ export const AttachmentsModal: React.FC<Props> = ({ contract, isOpen, onClose })
                       >
                         <Download className="w-4 h-4" />
                       </button>
-                      {userRole === 'admin' && (
+                      {canManageContracts && (
                         <button
                           onClick={() => removeAttachment(contract.id, att.id)}
                           title="Remover anexo"

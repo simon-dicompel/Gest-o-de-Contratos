@@ -5,6 +5,7 @@ import {
   Moon,
   ShieldCheck,
   Eye,
+  FilePlus2,
   Calendar,
   LogOut,
 } from 'lucide-react';
@@ -96,6 +97,8 @@ export const Header: React.FC = () => {
           <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200">
             {userRole === 'admin' ? (
               <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            ) : userRole === 'operator' ? (
+              <FilePlus2 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
             ) : (
               <Eye className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
             )}
@@ -104,7 +107,11 @@ export const Header: React.FC = () => {
                 {authUser?.email}
               </span>
               <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
-                {userRole === 'admin' ? 'Administrador' : 'Consulta (Somente leitura)'}
+                {userRole === 'admin'
+                  ? 'Administrador'
+                  : userRole === 'operator'
+                  ? 'Operador'
+                  : 'Consulta (Somente leitura)'}
               </span>
             </div>
           </div>

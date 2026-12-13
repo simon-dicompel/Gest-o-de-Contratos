@@ -69,14 +69,14 @@ export interface AuditLog {
   id: string;
   timestamp: string;
   user: string;
-  userRole: 'admin' | 'viewer';
+  userRole: UserRole;
   action: 'CREATE' | 'UPDATE' | 'DELETE' | 'STATUS_CHANGE' | 'IMPORT' | 'VARIABLE_EXPENSE_UPDATE';
   contractId?: string;
   contractTitle?: string;
   details: string;
 }
 
-export type UserRole = 'admin' | 'viewer';
+export type UserRole = 'admin' | 'operator' | 'viewer';
 
 export interface AuthUser {
   id: string;

@@ -11,7 +11,7 @@ interface Props {
 }
 
 export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
-  const { importContractsList, userRole } = useApp();
+  const { importContractsList, canManageContracts } = useApp();
 
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,7 +49,7 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
   };
 
   const handleConfirmImport = async () => {
-    if (userRole === 'viewer') {
+    if (!canManageContracts) {
       return;
     }
 

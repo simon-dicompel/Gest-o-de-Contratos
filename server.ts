@@ -20,10 +20,15 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
+function formatRoleLabel(role: UserRole): string {
+  if (role === 'admin') return 'Administrador';
+  if (role === 'operator') return 'Operador';
+  return 'Consulta';
+}
+
 function formatAuditActor(req: AuthenticatedRequest): string {
   if (!req.authUser) return 'sistema';
-  const roleLabel = req.authUser.role === 'admin' ? 'Administrador' : 'Consulta';
-  return `${req.authUser.email} (${roleLabel})`;
+  return `${req.authUser.email} (${formatRoleLabel(req.authUser.role)})`;
 }
 
 async function createAuditEntry(
@@ -52,7 +57,7 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '15mb' }));
 
-  const { requireAuth, requireAdmin } = createAuthMiddleware((id) =>
+  const { requireAuth, requireAdmin, requireOperatorOrAdmin } = createAuthMiddleware((id) =>
     db.getActiveAuthUserById(id)
   );
 
@@ -101,6 +106,25 @@ async function startServer() {
         return;
       }
 
+      const operatorEmail = String(body.operatorEmail || '').trim().toLowerCase();
+      const operatorName = String(body.operatorName || 'Operador de Contratos').trim();
+      const operatorPassword = String(body.operatorPassword || '');
+
+      if (operatorEmail || operatorPassword) {
+        if (!operatorEmail || !operatorEmail.includes('@')) {
+          res.status(400).json({ error: 'Informe um e-mail válido para o usuário Operador.' });
+          return;
+        }
+        if (operatorEmail === adminEmail) {
+          res.status(400).json({ error: 'O e-mail do Operador deve ser diferente do Administrador.' });
+          return;
+        }
+        if (operatorPassword.length < 6) {
+          res.status(400).json({ error: 'A senha do Operador deve ter pelo menos 6 caracteres.' });
+          return;
+        }
+      }
+
       const viewerEmail = String(body.viewerEmail || '').trim().toLowerCase();
       const viewerName = String(body.viewerName || 'Usuário Consulta').trim();
       const viewerPassword = String(body.viewerPassword || '');
@@ -110,8 +134,8 @@ async function startServer() {
           res.status(400).json({ error: 'Informe um e-mail válido para o usuário de Consulta.' });
           return;
         }
-        if (viewerEmail === adminEmail) {
-          res.status(400).json({ error: 'O e-mail de Consulta deve ser diferente do Administrador.' });
+        if (viewerEmail === adminEmail || (operatorEmail && viewerEmail === operatorEmail)) {
+          res.status(400).json({ error: 'O e-mail de Consulta deve ser único entre os perfis.' });
           return;
         }
         if (viewerPassword.length < 6) {
@@ -126,6 +150,15 @@ async function startServer() {
         password: adminPassword,
         role: 'admin',
       });
+
+      if (operatorEmail && operatorPassword) {
+        await db.createUser({
+          email: operatorEmail,
+          name: operatorName || 'Operador de Contratos',
+          password: operatorPassword,
+          role: 'operator',
+        });
+      }
 
       if (viewerEmail && viewerPassword) {
         await db.createUser({
@@ -214,7 +247,10 @@ async function startServer() {
       const email = String(body.email || '').trim().toLowerCase();
       const name = String(body.name || '').trim();
       const password = String(body.password || '');
-      const role = body.role === 'admin' ? 'admin' : body.role === 'viewer' ? 'viewer' : null;
+      const role: UserRole | null =
+        body.role === 'admin' || body.role === 'operator' || body.role === 'viewer'
+          ? body.role
+          : null;
 
       if (!email || !email.includes('@')) {
         res.status(400).json({ error: 'E-mail inválido.' });
@@ -237,7 +273,7 @@ async function startServer() {
       await createAuditEntry(
         req,
         'CREATE',
-        `Novo usuário cadastrado: ${created.email} (Perfil: ${role === 'admin' ? 'Administrador' : 'Consulta'})`
+        `Novo usuário cadastrado: ${created.email} (Perfil: ${formatRoleLabel(role)})`
       );
       res.status(201).json({ user: created });
     } catch (err) {
@@ -258,7 +294,9 @@ async function startServer() {
       }
 
       const role: UserRole | undefined =
-        body.role === 'admin' || body.role === 'viewer' ? body.role : undefined;
+        body.role === 'admin' || body.role === 'operator' || body.role === 'viewer'
+          ? body.role
+          : undefined;
       const isActive = typeof body.isActive === 'boolean' ? body.isActive : undefined;
       const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : undefined;
       const password =
@@ -270,7 +308,7 @@ async function startServer() {
       }
 
       // Prevent locking out the last admin
-      if (targetId === req.authUser?.id && (isActive === false || role === 'viewer')) {
+      if (targetId === req.authUser?.id && (isActive === false || (role !== undefined && role !== 'admin'))) {
         res.status(400).json({ error: 'Você não pode desativar ou rebaixar o seu próprio acesso.' });
         return;
       }
@@ -280,7 +318,7 @@ async function startServer() {
         target.role === 'admin' &&
         target.isActive &&
         activeAdmins.length <= 1 &&
-        (isActive === false || role === 'viewer')
+        (isActive === false || (role !== undefined && role !== 'admin'))
       ) {
         res.status(400).json({ error: 'O sistema precisa manter pelo menos 1 administrador ativo.' });
         return;
@@ -290,7 +328,7 @@ async function startServer() {
       await createAuditEntry(
         req,
         'UPDATE',
-        `Usuário atualizado: ${target.email}${password ? ' (senha redefinida)' : ''}`
+        `Usuário atualizado: ${target.email}${role ? ` (Perfil: ${formatRoleLabel(role)})` : ''}${password ? ' (senha redefinida)' : ''}`
       );
       res.json({ user: updated });
     } catch (err) {
@@ -341,7 +379,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/categories', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/categories', requireAuth, requireOperatorOrAdmin, async (req: AuthenticatedRequest, res) => {
     try {
       const body = req.body as Record<string, unknown>;
       const name = String(body.name || '').trim();
@@ -399,7 +437,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/contracts', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/contracts', requireAuth, requireOperatorOrAdmin, async (req: AuthenticatedRequest, res) => {
     try {
       const body = req.body as Partial<ContractRecord>;
       const supplier = String(body.supplier || '').trim();
@@ -460,7 +498,7 @@ async function startServer() {
     }
   });
 
-  app.put('/api/contracts/:id', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
+  app.put('/api/contracts/:id', requireAuth, requireOperatorOrAdmin, async (req: AuthenticatedRequest, res) => {
     try {
       const id = String(req.params.id);
       const body = req.body as Partial<ContractRecord>;
@@ -484,7 +522,7 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/contracts/:id/favorite', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
+  app.patch('/api/contracts/:id/favorite', requireAuth, requireOperatorOrAdmin, async (req: AuthenticatedRequest, res) => {
     try {
       const id = String(req.params.id);
       const contracts = await db.listContracts();
@@ -504,7 +542,7 @@ async function startServer() {
   app.put(
     '/api/contracts/:id/variable-expenses',
     requireAuth,
-    requireAdmin,
+    requireOperatorOrAdmin,
     async (req: AuthenticatedRequest, res) => {
       try {
         const id = String(req.params.id);
@@ -558,7 +596,7 @@ async function startServer() {
   app.post(
     '/api/contracts/:id/attachments',
     requireAuth,
-    requireAdmin,
+    requireOperatorOrAdmin,
     async (req: AuthenticatedRequest, res) => {
       try {
         const id = String(req.params.id);
@@ -607,7 +645,7 @@ async function startServer() {
   app.delete(
     '/api/contracts/:id/attachments/:attachmentId',
     requireAuth,
-    requireAdmin,
+    requireOperatorOrAdmin,
     async (req: AuthenticatedRequest, res) => {
       try {
         const id = String(req.params.id);
@@ -649,7 +687,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/contracts/import', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/contracts/import', requireAuth, requireOperatorOrAdmin, async (req: AuthenticatedRequest, res) => {
     try {
       const body = req.body as { contracts?: Partial<ContractRecord>[] };
       const list = Array.isArray(body.contracts) ? body.contracts : [];

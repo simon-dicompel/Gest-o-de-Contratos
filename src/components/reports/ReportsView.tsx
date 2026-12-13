@@ -183,7 +183,7 @@ export const ReportsView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 no-print">
           <button
             onClick={() => exportContractsToExcel(contracts, 'Relatorio_Gerencial_Contratos_TI.xlsx')}
             className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
@@ -203,7 +203,7 @@ export const ReportsView: React.FC = () => {
       </div>
 
       {/* Report Segmented Tabs */}
-      <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-fit">
+      <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-fit no-print">
         <button
           onClick={() => setActiveReportTab('financial')}
           className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all ${

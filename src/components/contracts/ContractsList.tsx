@@ -43,7 +43,8 @@ export const ContractsList: React.FC = () => {
     deleteContract, 
     toggleFavorite, 
     addContract, 
-    userRole, 
+    userRole,
+    canManageContracts,
     filters, 
     setFilters, 
     resetFilters 
@@ -165,7 +166,7 @@ export const ContractsList: React.FC = () => {
 
   // Handle duplicate
   const handleDuplicate = async (c: Contract) => {
-    if (userRole === 'viewer') return;
+    if (!canManageContracts) return;
     const { id, createdAt, updatedAt, ...rest } = c;
     await addContract({
       ...rest,
@@ -175,9 +176,9 @@ export const ContractsList: React.FC = () => {
     setOpenActionId(null);
   };
 
-  // Handle delete
+  // Handle delete (Admin only)
   const handleDelete = async (id: string, name: string) => {
-    if (userRole === 'viewer') return;
+    if (userRole !== 'admin') return;
     if (window.confirm(`Tem certeza que deseja excluir o contrato "${name}"? Esta ação é irreversível.`)) {
       await deleteContract(id);
       setOpenActionId(null);
@@ -204,7 +205,7 @@ export const ContractsList: React.FC = () => {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap no-print">
           <button
             onClick={() => exportContractsToExcel(filteredContracts)}
             className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
@@ -223,7 +224,7 @@ export const ContractsList: React.FC = () => {
             <span>Imprimir / PDF</span>
           </button>
 
-          {userRole === 'admin' && (
+          {canManageContracts && (
             <>
               <button
                 onClick={() => setIsImportModalOpen(true)}
@@ -250,7 +251,7 @@ export const ContractsList: React.FC = () => {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+      <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-3 no-print">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
           {/* Search Input - 3 Cols */}
           <div className="md:col-span-3 relative">
@@ -473,9 +474,9 @@ export const ContractsList: React.FC = () => {
                       <td className="py-3 px-3 text-center">
                         <button
                           onClick={() => {
-                            if (userRole === 'admin') toggleFavorite(c.id);
+                            if (canManageContracts) toggleFavorite(c.id);
                           }}
-                          disabled={userRole !== 'admin'}
+                          disabled={!canManageContracts}
                           className="text-slate-300 hover:text-amber-500 disabled:cursor-default transition-colors"
                         >
                           <Star
@@ -644,7 +645,7 @@ export const ContractsList: React.FC = () => {
                               className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
                             >
                               <Edit3 className="w-3.5 h-3.5 text-blue-600" />
-                              <span>{userRole === 'admin' ? 'Editar Contrato' : 'Visualizar Dados'}</span>
+                              <span>{canManageContracts ? 'Editar Contrato' : 'Visualizar Dados'}</span>
                             </button>
 
                             {c.isVariable && (
@@ -673,16 +674,18 @@ export const ContractsList: React.FC = () => {
                               <span>Documentos / Anexos</span>
                             </button>
 
+                            {canManageContracts && (
+                              <button
+                                onClick={() => handleDuplicate(c)}
+                                className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
+                              >
+                                <Copy className="w-3.5 h-3.5 text-slate-500" />
+                                <span>Duplicar Registro</span>
+                              </button>
+                            )}
+
                             {userRole === 'admin' && (
                               <>
-                                <button
-                                  onClick={() => handleDuplicate(c)}
-                                  className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
-                                >
-                                  <Copy className="w-3.5 h-3.5 text-slate-500" />
-                                  <span>Duplicar Registro</span>
-                                </button>
-
                                 <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
 
                                 <button

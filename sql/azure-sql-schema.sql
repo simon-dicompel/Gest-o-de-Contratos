@@ -14,7 +14,7 @@
 --    configure ADMIN_EMAIL e ADMIN_PASSWORD nas variáveis de ambiente.
 -- ============================================================================
 
--- 1. Tabela de Usuários (Perfis: 'admin' = Administrador | 'viewer' = Consulta)
+-- 1. Tabela de Usuários (Perfis: 'admin' = Administrador | 'operator' = Operador | 'viewer' = Consulta)
 IF OBJECT_ID('dbo.users', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.users (
@@ -22,11 +22,25 @@ BEGIN
         email NVARCHAR(255) NOT NULL UNIQUE,
         name NVARCHAR(150) NOT NULL,
         password_hash NVARCHAR(255) NOT NULL,
-        role NVARCHAR(20) NOT NULL CONSTRAINT CHK_users_role CHECK (role IN ('admin', 'viewer')),
+        role NVARCHAR(20) NOT NULL CONSTRAINT CHK_users_role CHECK (role IN ('admin', 'operator', 'viewer')),
         is_active BIT NOT NULL DEFAULT 1,
         created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
         updated_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
     );
+END
+ELSE
+BEGIN
+    DECLARE @chkName NVARCHAR(256);
+    SELECT @chkName = cc.name
+    FROM sys.check_constraints cc
+    WHERE cc.parent_object_id = OBJECT_ID('dbo.users')
+      AND cc.definition NOT LIKE '%operator%';
+
+    IF @chkName IS NOT NULL
+    BEGIN
+        EXEC('ALTER TABLE dbo.users DROP CONSTRAINT [' + @chkName + ']');
+        ALTER TABLE dbo.users ADD CONSTRAINT CHK_users_role CHECK (role IN ('admin', 'operator', 'viewer'));
+    END;
 END;
 
 -- 2. Tabela de Categorias / Tipos de Contrato

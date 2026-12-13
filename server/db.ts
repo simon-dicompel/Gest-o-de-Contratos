@@ -145,7 +145,7 @@ class SqlDatabase {
         email TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
         password_hash TEXT NOT NULL,
-        role TEXT NOT NULL CHECK (role IN ('admin', 'viewer')),
+        role TEXT NOT NULL CHECK (role IN ('admin', 'operator', 'viewer')),
         is_active INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -212,6 +212,32 @@ class SqlDatabase {
         details TEXT NOT NULL
       );
     `);
+
+    const usersSchema = db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+      .get() as { sql?: string } | undefined;
+    if (usersSchema?.sql && !usersSchema.sql.includes("'operator'")) {
+      db.exec(`
+        PRAGMA foreign_keys = OFF;
+        BEGIN TRANSACTION;
+        CREATE TABLE users_new (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL CHECK (role IN ('admin', 'operator', 'viewer')),
+          is_active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO users_new (id, email, name, password_hash, role, is_active, created_at, updated_at)
+        SELECT id, email, name, password_hash, role, is_active, created_at, updated_at FROM users;
+        DROP TABLE users;
+        ALTER TABLE users_new RENAME TO users;
+        COMMIT;
+        PRAGMA foreign_keys = ON;
+      `);
+    }
   }
 
   private async initAzureSqlSchema(): Promise<void> {
@@ -224,11 +250,24 @@ class SqlDatabase {
           email NVARCHAR(255) NOT NULL UNIQUE,
           name NVARCHAR(150) NOT NULL,
           password_hash NVARCHAR(255) NOT NULL,
-          role NVARCHAR(20) NOT NULL CONSTRAINT CHK_users_role CHECK (role IN ('admin', 'viewer')),
+          role NVARCHAR(20) NOT NULL CONSTRAINT CHK_users_role CHECK (role IN ('admin', 'operator', 'viewer')),
           is_active BIT NOT NULL DEFAULT 1,
           created_at NVARCHAR(40) NOT NULL,
           updated_at NVARCHAR(40) NOT NULL
         );
+      END
+      ELSE
+      BEGIN
+        DECLARE @chkName NVARCHAR(256);
+        SELECT @chkName = cc.name
+        FROM sys.check_constraints cc
+        WHERE cc.parent_object_id = OBJECT_ID('dbo.users')
+          AND cc.definition NOT LIKE '%operator%';
+        IF @chkName IS NOT NULL
+        BEGIN
+          EXEC('ALTER TABLE dbo.users DROP CONSTRAINT [' + @chkName + ']');
+          ALTER TABLE dbo.users ADD CONSTRAINT CHK_users_role CHECK (role IN ('admin', 'operator', 'viewer'));
+        END;
       END;
 
       IF OBJECT_ID('dbo.contract_categories', 'U') IS NULL
@@ -350,6 +389,17 @@ class SqlDatabase {
         name: 'Administrador Dicompel',
         passwordHash: hashPassword(adminPass),
         role: 'admin',
+      });
+    }
+
+    const operatorPass = process.env.OPERATOR_PASSWORD?.trim();
+    const operatorEmail = (process.env.OPERATOR_EMAIL?.trim() || 'operador@dicompel.com.br').toLowerCase();
+    if (operatorPass) {
+      await this.upsertUserByEmail({
+        email: operatorEmail,
+        name: 'Operador de Contratos',
+        passwordHash: hashPassword(operatorPass),
+        role: 'operator',
       });
     }
 

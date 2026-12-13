@@ -13,7 +13,7 @@ const BILLING_CYCLES: BillingCycle[] = ['Mensal', 'Trimestral', 'Semestral', 'An
 const STATUSES: ContractStatus[] = ['Ativo', 'Suspenso', 'Cancelado'];
 
 export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose }) => {
-  const { addContract, updateContract, userRole, categories, addCategory } = useApp();
+  const { addContract, updateContract, canManageContracts, categories, addCategory } = useApp();
 
   const [unit, setUnit] = useState<CompanyUnit>('Matriz Simon');
   const [contractNumber, setContractNumber] = useState('');
@@ -105,7 +105,7 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (userRole === 'viewer') {
+    if (!canManageContracts) {
       return;
     }
 
@@ -227,7 +227,7 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                   Categoria do Contrato *
                 </label>
-                {userRole === 'admin' && !isAddingCategory && (
+                {canManageContracts && !isAddingCategory && (
                   <button
                     type="button"
                     onClick={() => {
@@ -584,7 +584,7 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
             >
               Cancelar
             </button>
-            {userRole === 'admin' && (
+            {canManageContracts && (
               <button
                 type="submit"
                 className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"

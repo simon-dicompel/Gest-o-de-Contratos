@@ -11,7 +11,7 @@ interface Props {
 }
 
 export const VariableExpensesModal: React.FC<Props> = ({ contract, isOpen, onClose }) => {
-  const { updateVariableExpenses, selectedYear, userRole } = useApp();
+  const { updateVariableExpenses, selectedYear, canManageContracts } = useApp();
 
   const [expenses, setExpenses] = useState<{ [month: number]: { value: string; note: string } }>({});
 
@@ -53,7 +53,7 @@ export const VariableExpensesModal: React.FC<Props> = ({ contract, isOpen, onClo
   };
 
   const handleSave = async () => {
-    if (userRole === 'viewer') return;
+    if (!canManageContracts) return;
 
     const updatedList: MonthlyExpense[] = [];
     for (let m = 1; m <= 12; m++) {
@@ -190,7 +190,7 @@ export const VariableExpensesModal: React.FC<Props> = ({ contract, isOpen, onClo
           >
             Cancelar
           </button>
-          {userRole === 'admin' && (
+          {canManageContracts && (
             <button
               type="button"
               onClick={handleSave}

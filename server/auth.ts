@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 
-export type UserRole = 'admin' | 'viewer';
+export type UserRole = 'admin' | 'operator' | 'viewer';
 
 export interface AuthUser {
   id: string;
@@ -86,7 +86,11 @@ export function verifySessionToken(token: string): TokenPayload | null {
     if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
 
     const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as TokenPayload;
-    if (!parsed.sub || !parsed.email || (parsed.role !== 'admin' && parsed.role !== 'viewer')) {
+    if (
+      !parsed.sub ||
+      !parsed.email ||
+      (parsed.role !== 'admin' && parsed.role !== 'operator' && parsed.role !== 'viewer')
+    ) {
       return null;
     }
     if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) {
@@ -136,12 +140,26 @@ export function createAuthMiddleware(
     }
     if (req.authUser.role !== 'admin') {
       res.status(403).json({
-        error: 'Acesso negado: o perfil de Consulta permite apenas visualizar e baixar relatórios.',
+        error: 'Acesso negado: esta ação é exclusiva do perfil Administrador.',
       });
       return;
     }
     next();
   };
 
-  return { requireAuth, requireAdmin };
+  const requireOperatorOrAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (!req.authUser) {
+      res.status(401).json({ error: 'Sessão não autenticada.' });
+      return;
+    }
+    if (req.authUser.role !== 'admin' && req.authUser.role !== 'operator') {
+      res.status(403).json({
+        error: 'Acesso negado: o perfil de Consulta permite apenas visualizar e imprimir/baixar relatórios.',
+      });
+      return;
+    }
+    next();
+  };
+
+  return { requireAuth, requireAdmin, requireOperatorOrAdmin };
 }

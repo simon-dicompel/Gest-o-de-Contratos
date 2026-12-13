@@ -16,6 +16,9 @@ interface SetupAccountsPayload {
   adminEmail: string;
   adminName: string;
   adminPassword: string;
+  operatorEmail?: string;
+  operatorName?: string;
+  operatorPassword?: string;
   viewerEmail?: string;
   viewerName?: string;
   viewerPassword?: string;
@@ -30,6 +33,7 @@ interface AppContextType {
   needsSetup: boolean;
   defaultAdminEmail: string;
   userRole: UserRole;
+  canManageContracts: boolean;
   theme: 'light' | 'dark';
   activeTab: string;
   filters: FilterState;
@@ -133,6 +137,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
   const userRole: UserRole = authUser?.role || 'viewer';
+  const canManageContracts = userRole === 'admin' || userRole === 'operator';
 
   // Sync theme with DOM document element
   useEffect(() => {
@@ -286,7 +291,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const toggleFavorite = async (id: string) => {
-    if (userRole !== 'admin') return;
+    if (userRole === 'viewer') return;
     await apiRequest(`/api/contracts/${encodeURIComponent(id)}/favorite`, {
       method: 'PATCH',
     });
@@ -498,6 +503,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         needsSetup,
         defaultAdminEmail,
         userRole,
+        canManageContracts,
         theme,
         activeTab,
         filters,

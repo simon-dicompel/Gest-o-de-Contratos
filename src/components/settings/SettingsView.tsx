@@ -5,6 +5,7 @@ import {
   Upload,
   ShieldCheck,
   Eye,
+  FilePlus2,
   CheckCircle2,
   Server,
   Trash2,
@@ -115,6 +116,21 @@ export const SettingsView: React.FC = () => {
     }
   };
 
+  const handleChangeUserRole = async (u: UserRecord, role: UserRole) => {
+    try {
+      await apiRequest(`/api/users/${encodeURIComponent(u.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      });
+      await loadUsers();
+      const label =
+        role === 'admin' ? 'Administrador' : role === 'operator' ? 'Operador' : 'Consulta';
+      showSuccess(`Perfil de ${u.email} atualizado para ${label}.`);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Erro ao alterar perfil.');
+    }
+  };
+
   const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetTarget) return;
@@ -216,7 +232,7 @@ export const SettingsView: React.FC = () => {
           Usuários, Categorias & Backup do Banco SQL
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Gerencie logins (Administrador e Consulta), tipos de contrato e cópias de segurança
+          Gerencie logins (Administrador, Operador e Consulta), tipos de contrato e cópias de segurança
         </p>
       </div>
 
@@ -239,10 +255,10 @@ export const SettingsView: React.FC = () => {
         <div>
           <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Users className="w-4 h-4 text-emerald-600" />
-            Usuários e Controle de Acesso (Administrador & Consulta)
+            Usuários e Controle de Acesso (Administrador, Operador & Consulta)
           </h2>
           <p className="text-xs text-slate-500">
-            Cadastre usuários com perfil Administrador (acesso total) ou Consulta (somente visualização e download de relatórios)
+            Cadastre usuários como Administrador (acesso total), Operador (cadastrar contratos/serviços e imprimir relatórios) ou Consulta (somente visualização e relatórios)
           </p>
         </div>
 
@@ -286,6 +302,7 @@ export const SettingsView: React.FC = () => {
               onChange={(e) => setNewUserRole(e.target.value as UserRole)}
               className="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
             >
+              <option value="operator">Operador (Cadastrar Contratos/Serviços e Imprimir Relatórios)</option>
               <option value="viewer">Consulta (Ver e Baixar Relatórios)</option>
               <option value="admin">Administrador (Acesso Total)</option>
             </select>
@@ -361,17 +378,36 @@ export const SettingsView: React.FC = () => {
                     <div className="text-[11px] text-slate-500 font-mono">{u.email}</div>
                   </td>
                   <td className="py-2.5 px-3">
-                    {u.role === 'admin' ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        <ShieldCheck className="w-3 h-3" />
-                        Administrador
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                        <Eye className="w-3 h-3" />
-                        Consulta
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {u.role === 'admin' ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          <ShieldCheck className="w-3 h-3" />
+                          Administrador
+                        </span>
+                      ) : u.role === 'operator' ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                          <FilePlus2 className="w-3 h-3" />
+                          Operador
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                          <Eye className="w-3 h-3" />
+                          Consulta
+                        </span>
+                      )}
+                      {u.id !== authUser?.id && (
+                        <select
+                          aria-label={`Alterar perfil de ${u.email}`}
+                          value={u.role}
+                          onChange={(e) => handleChangeUserRole(u, e.target.value as UserRole)}
+                          className="text-[11px] px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                          <option value="admin">Administrador</option>
+                          <option value="operator">Operador</option>
+                          <option value="viewer">Consulta</option>
+                        </select>
+                      )}
+                    </div>
                   </td>
                   <td className="py-2.5 px-3 text-center">
                     <button

@@ -4,6 +4,7 @@ import {
   ShieldCheck,
   Eye,
   EyeOff,
+  FilePlus2,
   Lock,
   Mail,
   UserCheck,
@@ -33,6 +34,10 @@ export const LoginScreen: React.FC = () => {
   const [adminEmail, setAdminEmail] = useState(defaultAdminEmail || 'admin@dicompel.com.br');
   const [adminName, setAdminName] = useState('Administrador Dicompel');
   const [adminPassword, setAdminPassword] = useState('');
+  const [createOperator, setCreateOperator] = useState(true);
+  const [operatorEmail, setOperatorEmail] = useState('operador@dicompel.com.br');
+  const [operatorName, setOperatorName] = useState('Operador de Contratos');
+  const [operatorPassword, setOperatorPassword] = useState('');
   const [createViewer, setCreateViewer] = useState(true);
   const [viewerEmail, setViewerEmail] = useState('consulta@dicompel.com.br');
   const [viewerName, setViewerName] = useState('Usuário Consulta');
@@ -61,6 +66,10 @@ export const LoginScreen: React.FC = () => {
       setError('A senha do administrador deve ter pelo menos 8 caracteres.');
       return;
     }
+    if (createOperator && operatorPassword.length < 6) {
+      setError('A senha do Operador deve ter pelo menos 6 caracteres.');
+      return;
+    }
     if (createViewer && viewerPassword.length < 6) {
       setError('A senha do usuário de Consulta deve ter pelo menos 6 caracteres.');
       return;
@@ -72,6 +81,13 @@ export const LoginScreen: React.FC = () => {
         adminEmail,
         adminName,
         adminPassword,
+        ...(createOperator
+          ? {
+              operatorEmail,
+              operatorName,
+              operatorPassword,
+            }
+          : {}),
         ...(createViewer
           ? {
               viewerEmail,
@@ -191,6 +207,62 @@ export const LoginScreen: React.FC = () => {
                     </button>
                   </div>
                 </div>
+              </div>
+
+              {/* Optional Operator Setup */}
+              <div className="p-3.5 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/50 space-y-3">
+                <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-amber-800 dark:text-amber-300">
+                  <input
+                    type="checkbox"
+                    checked={createOperator}
+                    onChange={(e) => setCreateOperator(e.target.checked)}
+                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
+                  />
+                  <span>Criar também usuário Operador (cadastrar contratos/serviços e imprimir)</span>
+                </label>
+
+                {createOperator && (
+                  <div className="space-y-2.5 pt-1">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        E-mail do Operador *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={operatorEmail}
+                        onChange={(e) => setOperatorEmail(e.target.value)}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Nome
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={operatorName}
+                        onChange={(e) => setOperatorName(e.target.value)}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Senha do Operador *
+                      </label>
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        placeholder="Mínimo 6 caracteres"
+                        value={operatorPassword}
+                        onChange={(e) => setOperatorPassword(e.target.value)}
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Optional Viewer Setup */}
@@ -325,14 +397,23 @@ export const LoginScreen: React.FC = () => {
         </div>
 
         {/* Role Explanation Footer */}
-        <div className="grid grid-cols-2 gap-3 text-[11px]">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
           <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
             <div className="font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 mb-0.5">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Administrador</span>
             </div>
             <p className="text-slate-500 dark:text-slate-400 leading-snug">
-              Controle completo: cadastrar, editar, importar, gerenciar usuários e excluir.
+              Controle completo: gerenciar usuários, excluir e auditoria.
+            </p>
+          </div>
+          <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5 mb-0.5">
+              <FilePlus2 className="w-3.5 h-3.5" />
+              <span>Operador</span>
+            </div>
+            <p className="text-slate-500 dark:text-slate-400 leading-snug">
+              Cadastrar e editar contratos e serviços e imprimir relatórios.
             </p>
           </div>
           <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
@@ -341,7 +422,7 @@ export const LoginScreen: React.FC = () => {
               <span>Consulta</span>
             </div>
             <p className="text-slate-500 dark:text-slate-400 leading-snug">
-              Somente leitura: visualizar painéis e baixar relatórios em Excel ou PDF.
+              Somente leitura: visualizar painéis e imprimir/baixar relatórios.
             </p>
           </div>
         </div>
