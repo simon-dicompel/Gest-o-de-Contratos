@@ -431,7 +431,7 @@ export const ReportsView: React.FC = () => {
                             {c.supplier}
                           </td>
                           <td className="py-2 px-3 text-slate-600 dark:text-slate-300 max-w-[240px] truncate">
-                            {c.serviceDescription}
+                            {c.serviceDescription || '-'}
                           </td>
                           <td className="py-2 px-3 text-slate-500">{c.category}</td>
                           <td className="py-2 px-3 whitespace-nowrap">
@@ -604,7 +604,7 @@ export const ReportsView: React.FC = () => {
                           {contract.contractNumber || 'S/N'}
                         </td>
                         <td className="py-2 px-3 font-bold text-slate-900 dark:text-white">{contract.supplier}</td>
-                        <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{contract.serviceDescription}</td>
+                        <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{contract.serviceDescription || '-'}</td>
                         <td className="py-2 px-3 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-300">
                             <Clock className="w-3 h-3 text-blue-600" />
@@ -670,7 +670,7 @@ export const ReportsView: React.FC = () => {
                           {contract.contractNumber || 'S/N'}
                         </td>
                         <td className="py-2 px-3 font-bold text-slate-900 dark:text-white">{contract.supplier}</td>
-                        <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{contract.serviceDescription}</td>
+                        <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{contract.serviceDescription || '-'}</td>
                         <td className="py-2 px-3 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-300">
                             <Clock className="w-3 h-3 text-blue-600" />
@@ -738,7 +738,7 @@ export const ReportsView: React.FC = () => {
                         {contract.contractNumber || 'S/N'}
                       </td>
                       <td className="py-2 px-3 font-bold text-slate-900 dark:text-white">{contract.supplier}</td>
-                      <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{contract.serviceDescription}</td>
+                      <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{contract.serviceDescription || '-'}</td>
                       <td className="py-2 px-3 text-slate-500">{contract.category}</td>
                       <td className="py-2 px-3 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-300">

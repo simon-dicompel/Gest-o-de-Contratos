@@ -442,8 +442,8 @@ async function startServer() {
       const body = req.body as Partial<ContractRecord>;
       const supplier = String(body.supplier || '').trim();
       const serviceDescription = String(body.serviceDescription || '').trim();
-      if (!supplier || !serviceDescription) {
-        res.status(400).json({ error: 'Fornecedor e descrição do serviço são obrigatórios.' });
+      if (!supplier) {
+        res.status(400).json({ error: 'O fornecedor é obrigatório.' });
         return;
       }
 
@@ -454,9 +454,7 @@ async function startServer() {
           body.unit === 'Filial Dicompel' || body.unit === 'Compartilhado'
             ? body.unit
             : 'Matriz Simon',
-        contractNumber:
-          String(body.contractNumber || '').trim() ||
-          `CTR-${supplier.slice(0, 4).toUpperCase()}-${Date.now().toString().slice(-4)}`,
+        contractNumber: String(body.contractNumber || '').trim(),
         category: String(body.category || 'Outros').trim() || 'Outros',
         supplier,
         serviceDescription,
@@ -484,12 +482,15 @@ async function startServer() {
       };
 
       const created = await db.createContract(contract);
+      const contractTitle = created.serviceDescription
+        ? `${created.supplier} - ${created.serviceDescription}`
+        : created.supplier;
       await createAuditEntry(
         req,
         'CREATE',
-        `Novo contrato cadastrado: ${created.supplier} - ${created.serviceDescription} (${created.category})`,
+        `Novo contrato cadastrado: ${contractTitle} (${created.category})`,
         created.id,
-        `${created.supplier} - ${created.serviceDescription}`
+        contractTitle
       );
       res.status(201).json({ contract: created });
     } catch (err) {
@@ -508,12 +509,15 @@ async function startServer() {
         return;
       }
 
+      const contractTitle = updated.serviceDescription
+        ? `${updated.supplier} - ${updated.serviceDescription}`
+        : updated.supplier;
       await createAuditEntry(
         req,
         'UPDATE',
-        `Contrato atualizado: ${updated.supplier} - ${updated.serviceDescription}`,
+        `Contrato atualizado: ${contractTitle}`,
         updated.id,
-        `${updated.supplier} - ${updated.serviceDescription}`
+        contractTitle
       );
       res.json({ contract: updated });
     } catch (err) {
@@ -702,10 +706,10 @@ async function startServer() {
             nc.unit === 'Filial Dicompel' || nc.unit === 'Compartilhado'
               ? nc.unit
               : 'Matriz Simon',
-          contractNumber: String(nc.contractNumber || `CTR-IMP-${idx + 1}`),
+          contractNumber: String(nc.contractNumber || '').trim(),
           category: String(nc.category || 'Outros').trim() || 'Outros',
           supplier: String(nc.supplier || 'Fornecedor Importado').trim(),
-          serviceDescription: String(nc.serviceDescription || 'Serviço').trim(),
+          serviceDescription: String(nc.serviceDescription || '').trim(),
           startDate: String(nc.startDate || '2026-01-01'),
           endDate: nc.isIndeterminate ? 'INDETERMINADO' : String(nc.endDate || 'INDETERMINADO'),
           isIndeterminate: Boolean(nc.isIndeterminate),
@@ -812,10 +816,10 @@ async function startServer() {
             c.unit === 'Filial Dicompel' || c.unit === 'Compartilhado'
               ? c.unit
               : 'Matriz Simon',
-          contractNumber: String(c.contractNumber || `CTR-${i + 1}`),
+          contractNumber: String(c.contractNumber || '').trim(),
           category: String(c.category || 'Outros'),
           supplier: String(c.supplier || 'Fornecedor'),
-          serviceDescription: String(c.serviceDescription || 'Serviço'),
+          serviceDescription: String(c.serviceDescription || '').trim(),
           startDate: String(c.startDate || now.split('T')[0]),
           endDate: c.isIndeterminate ? 'INDETERMINADO' : String(c.endDate || 'INDETERMINADO'),
           isIndeterminate: Boolean(c.isIndeterminate),

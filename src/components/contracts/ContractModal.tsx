@@ -52,7 +52,7 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
       setInvoiceDueDay(contractToEdit.invoiceDueDay || 10);
       setCategory(contractToEdit.category);
       setSupplier(contractToEdit.supplier);
-      setServiceDescription(contractToEdit.serviceDescription);
+      setServiceDescription(contractToEdit.serviceDescription || '');
       setStartDate(contractToEdit.startDate);
       setIsIndeterminate(contractToEdit.isIndeterminate || contractToEdit.endDate === 'INDETERMINADO');
       setEndDate(contractToEdit.endDate === 'INDETERMINADO' ? '' : contractToEdit.endDate);
@@ -109,7 +109,7 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
       return;
     }
 
-    if (!supplier.trim() || !serviceDescription.trim()) {
+    if (!supplier.trim()) {
       return;
     }
 
@@ -120,7 +120,7 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
     if (contractToEdit) {
       await updateContract(contractToEdit.id, {
         unit,
-        contractNumber: contractNumber.trim() || `CTR-${supplier.slice(0, 4).toUpperCase()}-${Date.now().toString().slice(-4)}`,
+        contractNumber: contractNumber.trim(),
         invoiceDueDay: safeDueDay,
         category,
         supplier: supplier.trim(),
@@ -138,7 +138,7 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
     } else {
       await addContract({
         unit,
-        contractNumber: contractNumber.trim() || `CTR-${supplier.slice(0, 4).toUpperCase()}-${Date.now().toString().slice(-4)}`,
+        contractNumber: contractNumber.trim(),
         invoiceDueDay: safeDueDay,
         category,
         supplier: supplier.trim(),
@@ -207,12 +207,11 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Número do Contrato do Serviço *
+                Número do Contrato do Serviço
               </label>
               <input
                 type="text"
-                required
-                placeholder="Ex: SIMON-VIV-2024/09, DICOMP-DCN-2025/14..."
+                placeholder="Opcional - Ex: SIMON-VIV-2024/09, DICOMP-DCN-2025/14..."
                 value={contractNumber}
                 onChange={(e) => setContractNumber(e.target.value)}
                 className="w-full px-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
@@ -331,12 +330,11 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
           {/* Descrição do Serviço */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Descrição do Serviço *
+              Descrição do Serviço
             </label>
             <input
               type="text"
-              required
-              placeholder="Ex: Link Dedicado 500Mbps, Licenciamento M365 CSP, Suporte ERP..."
+              placeholder="Opcional - Ex: Link Dedicado 500Mbps, Licenciamento M365 CSP, Suporte ERP..."
               value={serviceDescription}
               onChange={(e) => setServiceDescription(e.target.value)}
               className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"

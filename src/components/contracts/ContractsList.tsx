@@ -88,7 +88,7 @@ export const ContractsList: React.FC = () => {
       if (filters.search.trim()) {
         const query = filters.search.toLowerCase();
         const matchSupplier = c.supplier.toLowerCase().includes(query);
-        const matchService = c.serviceDescription.toLowerCase().includes(query);
+        const matchService = (c.serviceDescription || '').toLowerCase().includes(query);
         const matchCategory = c.category.toLowerCase().includes(query);
         const matchObs = (c.observations || '').toLowerCase().includes(query);
         const matchContractNum = (c.contractNumber || '').toLowerCase().includes(query);
@@ -170,7 +170,7 @@ export const ContractsList: React.FC = () => {
     const { id, createdAt, updatedAt, ...rest } = c;
     await addContract({
       ...rest,
-      serviceDescription: `${c.serviceDescription} (Cópia)`,
+      serviceDescription: c.serviceDescription ? `${c.serviceDescription} (Cópia)` : '',
       supplier: c.supplier,
     });
     setOpenActionId(null);
@@ -528,7 +528,7 @@ export const ContractsList: React.FC = () => {
                           )}
                         </div>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
-                          {c.serviceDescription}
+                          {c.serviceDescription || '-'}
                         </p>
                       </td>
 
@@ -689,7 +689,12 @@ export const ContractsList: React.FC = () => {
                                 <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
 
                                 <button
-                                  onClick={() => handleDelete(c.id, `${c.supplier} - ${c.serviceDescription}`)}
+                                  onClick={() =>
+                                    handleDelete(
+                                      c.id,
+                                      c.serviceDescription ? `${c.supplier} - ${c.serviceDescription}` : c.supplier
+                                    )
+                                  }
                                   className="w-full px-3 py-1.5 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
