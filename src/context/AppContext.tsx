@@ -10,6 +10,11 @@ import {
   ExpirationAlert,
 } from '../types';
 import { getExpirationLevel, getDaysRemaining, DEFAULT_CATEGORIES } from '../utils/formatters';
+import {
+  getContractAnnualCost,
+  getContractCostInMonth,
+  getContractMonthlyEquivalent,
+} from '../utils/contractFinance';
 import { apiRequest, setAuthToken, setUnauthorizedHandler } from '../utils/api';
 
 interface SetupAccountsPayload {
@@ -48,6 +53,9 @@ interface AppContextType {
   totalMonthlyMatrizSimon: number;
   totalMonthlyFilialDicompel: number;
   totalMonthlyCompartilhado: number;
+  totalAnnualMatrizSimon: number;
+  totalAnnualFilialDicompel: number;
+  totalAnnualCompartilhado: number;
   activeContractsCount: number;
   expiringContractsCount: number;
 
@@ -408,7 +416,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           invoiceDueDay: c.invoiceDueDay,
           daysRemaining: days,
           level,
-          monthlyValue: c.monthlyValue,
+          monthlyValue: getContractMonthlyEquivalent(c),
         });
       }
     });
@@ -423,69 +431,53 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const totalMonthly = useMemo(() => {
     const currentMonth = new Date().getMonth() + 1;
-    return activeContracts.reduce((acc, c) => {
-      if (c.isVariable && c.variableExpenses && c.variableExpenses.length > 0) {
-        const thisMonthExp = c.variableExpenses.find(
-          (e) => e.month === currentMonth && e.year === selectedYear
-        );
-        if (thisMonthExp) return acc + thisMonthExp.value;
-      }
-      return acc + (c.monthlyValue || 0);
-    }, 0);
+    return activeContracts.reduce(
+      (acc, c) => acc + getContractCostInMonth(c, selectedYear, currentMonth),
+      0
+    );
   }, [activeContracts, selectedYear]);
 
   const totalMonthlyMatrizSimon = useMemo(() => {
     const currentMonth = new Date().getMonth() + 1;
     return activeContracts
       .filter((c) => c.unit === 'Matriz Simon')
-      .reduce((acc, c) => {
-        if (c.isVariable && c.variableExpenses && c.variableExpenses.length > 0) {
-          const exp = c.variableExpenses.find((e) => e.month === currentMonth && e.year === selectedYear);
-          if (exp) return acc + exp.value;
-        }
-        return acc + (c.monthlyValue || 0);
-      }, 0);
+      .reduce((acc, c) => acc + getContractCostInMonth(c, selectedYear, currentMonth), 0);
   }, [activeContracts, selectedYear]);
 
   const totalMonthlyFilialDicompel = useMemo(() => {
     const currentMonth = new Date().getMonth() + 1;
     return activeContracts
       .filter((c) => c.unit === 'Filial Dicompel')
-      .reduce((acc, c) => {
-        if (c.isVariable && c.variableExpenses && c.variableExpenses.length > 0) {
-          const exp = c.variableExpenses.find((e) => e.month === currentMonth && e.year === selectedYear);
-          if (exp) return acc + exp.value;
-        }
-        return acc + (c.monthlyValue || 0);
-      }, 0);
+      .reduce((acc, c) => acc + getContractCostInMonth(c, selectedYear, currentMonth), 0);
   }, [activeContracts, selectedYear]);
 
   const totalMonthlyCompartilhado = useMemo(() => {
     const currentMonth = new Date().getMonth() + 1;
     return activeContracts
       .filter((c) => c.unit === 'Compartilhado')
-      .reduce((acc, c) => {
-        if (c.isVariable && c.variableExpenses && c.variableExpenses.length > 0) {
-          const exp = c.variableExpenses.find((e) => e.month === currentMonth && e.year === selectedYear);
-          if (exp) return acc + exp.value;
-        }
-        return acc + (c.monthlyValue || 0);
-      }, 0);
+      .reduce((acc, c) => acc + getContractCostInMonth(c, selectedYear, currentMonth), 0);
   }, [activeContracts, selectedYear]);
 
   const totalAnnual = useMemo(() => {
-    let total = 0;
-    for (let m = 1; m <= 12; m++) {
-      activeContracts.forEach((c) => {
-        if (c.isVariable && c.variableExpenses && c.variableExpenses.length > 0) {
-          const exp = c.variableExpenses.find((e) => e.month === m && e.year === selectedYear);
-          total += exp ? exp.value : (c.monthlyValue || 0);
-        } else {
-          total += (c.monthlyValue || 0);
-        }
-      });
-    }
-    return total;
+    return activeContracts.reduce((acc, c) => acc + getContractAnnualCost(c, selectedYear), 0);
+  }, [activeContracts, selectedYear]);
+
+  const totalAnnualMatrizSimon = useMemo(() => {
+    return activeContracts
+      .filter((c) => c.unit === 'Matriz Simon')
+      .reduce((acc, c) => acc + getContractAnnualCost(c, selectedYear), 0);
+  }, [activeContracts, selectedYear]);
+
+  const totalAnnualFilialDicompel = useMemo(() => {
+    return activeContracts
+      .filter((c) => c.unit === 'Filial Dicompel')
+      .reduce((acc, c) => acc + getContractAnnualCost(c, selectedYear), 0);
+  }, [activeContracts, selectedYear]);
+
+  const totalAnnualCompartilhado = useMemo(() => {
+    return activeContracts
+      .filter((c) => c.unit === 'Compartilhado')
+      .reduce((acc, c) => acc + getContractAnnualCost(c, selectedYear), 0);
   }, [activeContracts, selectedYear]);
 
   const expiringContractsCount = useMemo(() => {
@@ -516,6 +508,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         totalMonthlyMatrizSimon,
         totalMonthlyFilialDicompel,
         totalMonthlyCompartilhado,
+        totalAnnualMatrizSimon,
+        totalAnnualFilialDicompel,
+        totalAnnualCompartilhado,
         activeContractsCount,
         expiringContractsCount,
         login,

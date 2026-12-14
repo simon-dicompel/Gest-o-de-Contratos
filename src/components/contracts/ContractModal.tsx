@@ -2,6 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { X, Calendar, DollarSign, FileText, CheckCircle, Info, Plus, Check } from 'lucide-react';
 import { Contract, ContractCategory, ContractStatus, BillingCycle, CompanyUnit } from '../../types';
 import { useApp } from '../../context/AppContext';
+import {
+  BILLING_CYCLES,
+  getContractMonthlyEquivalent,
+  getContractAnnualCost,
+} from '../../utils/contractFinance';
+import { formatCurrency } from '../../utils/formatters';
 
 interface Props {
   contractToEdit?: Contract | null;
@@ -9,7 +15,6 @@ interface Props {
   onClose: () => void;
 }
 
-const BILLING_CYCLES: BillingCycle[] = ['Mensal', 'Trimestral', 'Semestral', 'Anual'];
 const STATUSES: ContractStatus[] = ['Ativo', 'Suspenso', 'Cancelado'];
 
 export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose }) => {
@@ -341,74 +346,136 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
             />
           </div>
 
-          {/* Vencimento da Fatura do Mês & Valores */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Dia Venc. da Fatura *
-              </label>
-              <div className="relative">
+          {/* Vencimento da Fatura do Mês, Ciclo & Valores */}
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Dia Venc. da Fatura *
+                </label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    min="1"
+                    max="31"
+                    required
+                    placeholder="10"
+                    value={invoiceDueDay}
+                    onChange={(e) => setInvoiceDueDay(parseInt(e.target.value, 10) || 10)}
+                    className="w-full px-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+                <span className="text-[10px] text-slate-400 block mt-0.5">Ex: Todo dia 10</span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Ciclo de Cobrança
+                </label>
+                <select
+                  value={billingCycle}
+                  onChange={(e) => setBillingCycle(e.target.value as BillingCycle)}
+                  className="w-full px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                >
+                  {BILLING_CYCLES.map((cycle) => (
+                    <option key={cycle} value={cycle}>
+                      {cycle}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {billingCycle === 'Anual'
+                    ? 'Valor Anual (R$) *'
+                    : billingCycle === 'Semestral'
+                    ? 'Valor Semestral (R$) *'
+                    : billingCycle === 'Trimestral'
+                    ? 'Valor Trimestral (R$) *'
+                    : billingCycle === 'Pagamento Único'
+                    ? 'Valor Total (R$) *'
+                    : 'Valor Mensal (R$) *'}
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">R$</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    placeholder="0,00"
+                    value={monthlyValue}
+                    onChange={(e) => setMonthlyValue(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Quantidade
+                </label>
                 <input
                   type="number"
                   min="1"
-                  max="31"
-                  required
-                  placeholder="10"
-                  value={invoiceDueDay}
-                  onChange={(e) => setInvoiceDueDay(parseInt(e.target.value, 10) || 10)}
-                  className="w-full px-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  value={quantity}
+                  onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
+                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 />
-              </div>
-              <span className="text-[10px] text-slate-400 block mt-0.5">Ex: Todo dia 10</span>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Valor Mensal (R$) *
-              </label>
-              <div className="relative">
-                <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">R$</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  placeholder="0,00"
-                  value={monthlyValue}
-                  onChange={(e) => setMonthlyValue(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                />
+                <span className="text-[10px] text-slate-400 block mt-0.5">Links / Licenças</span>
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Ciclo de Cobrança
-              </label>
-              <select
-                value={billingCycle}
-                onChange={(e) => setBillingCycle(e.target.value as BillingCycle)}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              >
-                {BILLING_CYCLES.map((cycle) => (
-                  <option key={cycle} value={cycle}>
-                    {cycle}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {(() => {
+              const parsedVal = parseFloat(monthlyValue.replace(',', '.')) || 0;
+              if (parsedVal <= 0) return null;
+              const previewMonthly = getContractMonthlyEquivalent({ monthlyValue: parsedVal, billingCycle });
+              const previewYear = startDate
+                ? parseInt(startDate.slice(0, 4), 10) || new Date().getFullYear()
+                : new Date().getFullYear();
+              const previewAnnual = getContractAnnualCost(
+                {
+                  id: 'preview',
+                  unit,
+                  contractNumber,
+                  category,
+                  supplier: supplier || 'Fornecedor',
+                  serviceDescription,
+                  startDate: startDate || `${previewYear}-01-01`,
+                  endDate: isIndeterminate ? 'INDETERMINADO' : endDate || 'INDETERMINADO',
+                  isIndeterminate,
+                  monthlyValue: parsedVal,
+                  invoiceDueDay,
+                  billingCycle,
+                  quantity,
+                  status: 'Ativo',
+                  observations,
+                  isVariable: false,
+                  attachments: [],
+                  createdAt: '',
+                  updatedAt: '',
+                },
+                previewYear
+              );
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Quantidade
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={quantity}
-                onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
-                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
+              return (
+                <div className="px-3 py-2 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 flex flex-wrap items-center gap-2 text-[11px] text-blue-800 dark:text-blue-200">
+                  <Info className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  {billingCycle === 'Pagamento Único' ? (
+                    <span>
+                      Compra pontual lançada apenas no mês de início · Impacto em {previewYear}:{' '}
+                      <strong className="font-mono">{formatCurrency(previewAnnual)}</strong> (sem recorrência mensal)
+                    </span>
+                  ) : (
+                    <span>
+                      Equivalente mensal: <strong className="font-mono">{formatCurrency(previewMonthly)}/mês</strong> ·
+                      Projeção anual (12m): <strong className="font-mono">{formatCurrency(previewAnnual)}/ano</strong>
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Datas & Regra Especial de Vencimento Indeterminado */}
@@ -466,57 +533,6 @@ export const ContractModal: React.FC<Props> = ({ contractToEdit, isOpen, onClose
                   />
                 )}
               </div>
-            </div>
-          </div>
-
-          {/* Valores, Quantidade e Ciclo */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Valor Mensal (R$) *
-              </label>
-              <div className="relative">
-                <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">R$</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  placeholder="0,00"
-                  value={monthlyValue}
-                  onChange={(e) => setMonthlyValue(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-xs font-mono font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Ciclo de Cobrança
-              </label>
-              <select
-                value={billingCycle}
-                onChange={(e) => setBillingCycle(e.target.value as BillingCycle)}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              >
-                {BILLING_CYCLES.map((cycle) => (
-                  <option key={cycle} value={cycle}>
-                    {cycle}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Quantidade (Links / Licenças)
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={quantity}
-                onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
-                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
             </div>
           </div>
 

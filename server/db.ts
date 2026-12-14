@@ -46,7 +46,7 @@ export interface ContractRecord {
   isIndeterminate: boolean;
   monthlyValue: number;
   invoiceDueDay: number;
-  billingCycle: 'Mensal' | 'Trimestral' | 'Semestral' | 'Anual';
+  billingCycle: 'Mensal' | 'Trimestral' | 'Semestral' | 'Anual' | 'Pagamento Único';
   quantity: number;
   status: 'Ativo' | 'Suspenso' | 'Cancelado';
   observations: string;

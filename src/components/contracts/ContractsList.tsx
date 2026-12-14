@@ -31,6 +31,13 @@ import {
   getStatusBadge 
 } from '../../utils/formatters';
 import { exportContractsToExcel } from '../../utils/exportImport';
+import {
+  BILLING_CYCLES,
+  getContractAnnualCost,
+  getContractCostInMonth,
+  getContractCycleShortSuffix,
+  getContractMonthlyEquivalent,
+} from '../../utils/contractFinance';
 import { ContractModal } from './ContractModal';
 import { VariableExpensesModal } from './VariableExpensesModal';
 import { AttachmentsModal } from './AttachmentsModal';
@@ -40,6 +47,8 @@ export const ContractsList: React.FC = () => {
   const { 
     contracts, 
     categories,
+    selectedYear,
+    updateContract,
     deleteContract, 
     toggleFavorite, 
     addContract, 
@@ -64,6 +73,7 @@ export const ContractsList: React.FC = () => {
 
   // Quick Action menu open state
   const [openActionId, setOpenActionId] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<'annual_desc' | 'raw_desc' | 'supplier_asc' | 'recent'>('annual_desc');
 
   // Distinct suppliers for filter dropdown
   const uniqueSuppliers = useMemo(() => {
@@ -83,7 +93,7 @@ export const ContractsList: React.FC = () => {
 
   // Filtered and searched contracts
   const filteredContracts = useMemo(() => {
-    return contracts.filter((c) => {
+    const filtered = contracts.filter((c) => {
       // 1. Text Search
       if (filters.search.trim()) {
         const query = filters.search.toLowerCase();
@@ -162,7 +172,20 @@ export const ContractsList: React.FC = () => {
 
       return true;
     });
-  }, [contracts, filters]);
+
+    return filtered.sort((a, b) => {
+      if (sortBy === 'annual_desc') {
+        return getContractAnnualCost(b, selectedYear) - getContractAnnualCost(a, selectedYear);
+      }
+      if (sortBy === 'raw_desc') {
+        return (Number(b.monthlyValue) || 0) - (Number(a.monthlyValue) || 0);
+      }
+      if (sortBy === 'supplier_asc') {
+        return a.supplier.localeCompare(b.supplier, 'pt-BR');
+      }
+      return (b.createdAt || '').localeCompare(a.createdAt || '');
+    });
+  }, [contracts, filters, sortBy, selectedYear]);
 
   // Handle duplicate
   const handleDuplicate = async (c: Contract) => {
@@ -185,8 +208,24 @@ export const ContractsList: React.FC = () => {
     }
   };
 
-  // Total monthly sum of current filtered contracts
-  const filteredTotalMonthly = filteredContracts.reduce((acc, c) => acc + (c.status === 'Ativo' ? c.monthlyValue : 0), 0);
+  const currentMonth = new Date().getMonth() + 1;
+  const filteredTotalMonthly = useMemo(
+    () =>
+      filteredContracts.reduce(
+        (acc, c) => acc + getContractCostInMonth(c, selectedYear, currentMonth),
+        0
+      ),
+    [filteredContracts, selectedYear, currentMonth]
+  );
+
+  const filteredTotalAnnual = useMemo(
+    () =>
+      filteredContracts.reduce(
+        (acc, c) => acc + getContractAnnualCost(c, selectedYear),
+        0
+      ),
+    [filteredContracts, selectedYear]
+  );
 
   return (
     <div className="space-y-4">
@@ -207,7 +246,7 @@ export const ContractsList: React.FC = () => {
         {/* Action Buttons */}
         <div className="flex items-center gap-2 flex-wrap no-print">
           <button
-            onClick={() => exportContractsToExcel(filteredContracts)}
+            onClick={() => exportContractsToExcel(filteredContracts, 'Contratos_TI_Simon_Dicompel.xlsx', selectedYear)}
             className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
             title="Exportar dados filtrados para planilha Excel (.xlsx)"
           >
@@ -378,10 +417,27 @@ export const ContractsList: React.FC = () => {
                 className="px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
                 <option value="ALL">Todos os ciclos</option>
-                <option value="Mensal">Mensal</option>
-                <option value="Trimestral">Trimestral</option>
-                <option value="Semestral">Semestral</option>
-                <option value="Anual">Anual</option>
+                {BILLING_CYCLES.map((cycle) => (
+                  <option key={cycle} value={cycle}>
+                    {cycle}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Ordenação */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-500 dark:text-slate-400">Ordenar:</span>
+              <select
+                aria-label="Ordenar contratos"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="px-2.5 py-1 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              >
+                <option value="annual_desc">Maior Custo Anual ({selectedYear})</option>
+                <option value="raw_desc">Maior Valor Cadastrado</option>
+                <option value="supplier_asc">Fornecedor (A-Z)</option>
+                <option value="recent">Mais Recentes</option>
               </select>
             </div>
 
@@ -408,9 +464,11 @@ export const ContractsList: React.FC = () => {
             </label>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-slate-500 dark:text-slate-400 font-mono">
-              Total Selecionado: <strong>{formatCurrency(filteredTotalMonthly)}/mês</strong>
+              Mensal: <strong>{formatCurrency(filteredTotalMonthly)}/mês</strong>
+              <span className="mx-1.5 text-slate-300 dark:text-slate-700">|</span>
+              Anual ({selectedYear}): <strong>{formatCurrency(filteredTotalAnnual)}</strong>
             </span>
             <button
               onClick={resetFilters}
@@ -435,7 +493,7 @@ export const ContractsList: React.FC = () => {
                 <th className="py-3 px-4">Categoria</th>
                 <th className="py-3 px-4">Fatura Mensal</th>
                 <th className="py-3 px-4">Início / Vigência</th>
-                <th className="py-3 px-4 text-right">Valor Mensal</th>
+                <th className="py-3 px-4 text-right">Valor / Ciclo & Projeção</th>
                 <th className="py-3 px-3 text-center">Status</th>
                 <th className="py-3 px-3 text-center">Anexos</th>
                 <th className="py-3 px-3 text-center w-12">Ações</th>
@@ -585,15 +643,54 @@ export const ContractsList: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Ciclo & Quantidade (incorporado no valor mensal) */}
-                      {/* Valor Mensal */}
+                      {/* Valor, Ciclo (com ajuste rápido) e Projeção Anual */}
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="font-mono font-bold text-slate-900 dark:text-white text-xs">
-                          {formatCurrency(c.monthlyValue)}
-                        </div>
-                        <div className="text-[10px] text-slate-400 font-mono">
-                          {c.billingCycle} · {formatCurrency(c.monthlyValue * 12)}/ano
-                        </div>
+                        {(() => {
+                          const monthlyEq = getContractMonthlyEquivalent(c);
+                          const annualCost = getContractAnnualCost(c, selectedYear);
+                          return (
+                            <>
+                              <div className="font-mono font-bold text-slate-900 dark:text-white text-xs">
+                                {formatCurrency(c.monthlyValue)}
+                                <span className="text-[10px] font-normal text-slate-400 ml-0.5">
+                                  {getContractCycleShortSuffix(c.billingCycle)}
+                                </span>
+                              </div>
+                              {c.billingCycle !== 'Mensal' && c.billingCycle !== 'Pagamento Único' && (
+                                <div className="text-[10px] text-blue-600 dark:text-blue-400 font-mono">
+                                  ≈ {formatCurrency(monthlyEq)}/mês
+                                </div>
+                              )}
+                              <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                                {canManageContracts ? (
+                                  <select
+                                    aria-label={`Ciclo de cobrança de ${c.supplier}`}
+                                    value={c.billingCycle}
+                                    onChange={(e) =>
+                                      updateContract(c.id, { billingCycle: e.target.value as BillingCycle })
+                                    }
+                                    className="px-1.5 py-0.5 text-[10px] font-sans font-semibold rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer no-print"
+                                    title="Alterar ciclo de cobrança rapidamente"
+                                  >
+                                    {BILLING_CYCLES.map((cycle) => (
+                                      <option key={cycle} value={cycle}>
+                                        {cycle}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <span>{c.billingCycle}</span>
+                                )}
+                                <span>
+                                  ·{' '}
+                                  {c.billingCycle === 'Pagamento Único'
+                                    ? `${formatCurrency(annualCost)} (1x)`
+                                    : `${formatCurrency(annualCost)}/ano`}
+                                </span>
+                              </div>
+                            </>
+                          );
+                        })()}
                       </td>
 
                       {/* Status */}

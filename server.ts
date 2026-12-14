@@ -466,7 +466,8 @@ async function startServer() {
         billingCycle:
           body.billingCycle === 'Trimestral' ||
           body.billingCycle === 'Semestral' ||
-          body.billingCycle === 'Anual'
+          body.billingCycle === 'Anual' ||
+          body.billingCycle === 'Pagamento Único'
             ? body.billingCycle
             : 'Mensal',
         quantity: Math.max(1, Number(body.quantity) || 1),
@@ -503,6 +504,15 @@ async function startServer() {
     try {
       const id = String(req.params.id);
       const body = req.body as Partial<ContractRecord>;
+      if (body.billingCycle !== undefined) {
+        body.billingCycle =
+          body.billingCycle === 'Trimestral' ||
+          body.billingCycle === 'Semestral' ||
+          body.billingCycle === 'Anual' ||
+          body.billingCycle === 'Pagamento Único'
+            ? body.billingCycle
+            : 'Mensal';
+      }
       const updated = await db.updateContract(id, body);
       if (!updated) {
         res.status(404).json({ error: 'Contrato não encontrado.' });
@@ -718,7 +728,8 @@ async function startServer() {
           billingCycle:
             nc.billingCycle === 'Trimestral' ||
             nc.billingCycle === 'Semestral' ||
-            nc.billingCycle === 'Anual'
+            nc.billingCycle === 'Anual' ||
+            nc.billingCycle === 'Pagamento Único'
               ? nc.billingCycle
               : 'Mensal',
           quantity: Math.max(1, Number(nc.quantity) || 1),
@@ -828,7 +839,8 @@ async function startServer() {
           billingCycle:
             c.billingCycle === 'Trimestral' ||
             c.billingCycle === 'Semestral' ||
-            c.billingCycle === 'Anual'
+            c.billingCycle === 'Anual' ||
+            c.billingCycle === 'Pagamento Único'
               ? c.billingCycle
               : 'Mensal',
           quantity: Math.max(1, Number(c.quantity) || 1),

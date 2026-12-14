@@ -1,4 +1,5 @@
 import { ContractCategory, ContractStatus, ExpirationLevel } from '../types';
+import { parseFlexibleDate } from './contractFinance';
 
 export const formatCurrency = (val: number): string => {
   return new Intl.NumberFormat('pt-BR', {
@@ -11,18 +12,19 @@ export const formatCurrency = (val: number): string => {
 export const formatDate = (dateStr: string): string => {
   if (!dateStr) return '-';
   if (dateStr.toUpperCase() === 'INDETERMINADO') return 'INDETERMINADO';
-  
-  // Format YYYY-MM-DD to DD/MM/YYYY
-  const parts = dateStr.split('-');
-  if (parts.length === 3) {
-    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+
+  const parsed = parseFlexibleDate(dateStr);
+  if (parsed) {
+    const dd = String(parsed.getDate()).padStart(2, '0');
+    const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+    const yyyy = parsed.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
   }
   return dateStr;
 };
 
 // Current reference date (or today)
 export const getReferenceDate = (): Date => {
-  // 2026-10-05 reference date from metadata
   return new Date();
 };
 
@@ -31,12 +33,11 @@ export const getDaysRemaining = (endDateStr: string): number | null => {
     return null;
   }
 
-  const parts = endDateStr.split('-');
-  if (parts.length !== 3) return null;
+  const targetDate = parseFlexibleDate(endDateStr);
+  if (!targetDate) return null;
 
-  const targetDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
   const today = getReferenceDate();
-  
+
   // Normalize both to midnight for exact whole day difference
   today.setHours(0, 0, 0, 0);
   targetDate.setHours(0, 0, 0, 0);

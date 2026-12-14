@@ -26,26 +26,32 @@ import {
   MONTH_NAMES 
 } from '../../utils/formatters';
 import { ContractCategory } from '../../types';
+import {
+  getContractAnnualCost,
+  getContractCostInMonth,
+  getContractCycleShortSuffix,
+  hasRealDataForYear,
+} from '../../utils/contractFinance';
 
 export const GeneralDashboard: React.FC = () => {
-  const { 
-    contracts, 
-    totalMonthly, 
-    totalAnnual, 
+  const {
+    contracts,
+    totalMonthly,
     totalMonthlyMatrizSimon,
     totalMonthlyFilialDicompel,
     totalMonthlyCompartilhado,
-    activeContractsCount, 
-    expiringContractsCount,
+    totalAnnualMatrizSimon,
+    totalAnnualFilialDicompel,
+    totalAnnualCompartilhado,
     selectedYear,
     selectedUnit,
     setSelectedUnit,
     setActiveTab,
-    alerts 
+    alerts,
   } = useApp();
 
-  // Year comparison mode for monthly bar chart
-  const [compareWithPreviousYear, setCompareWithPreviousYear] = useState<boolean>(true);
+  // Year comparison mode for monthly bar chart (disabled by default; only enabled when previous year has real data)
+  const [compareWithPreviousYear, setCompareWithPreviousYear] = useState<boolean>(false);
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
   const [hoveredMonth, setHoveredMonth] = useState<number | null>(null);
 
@@ -58,6 +64,33 @@ export const GeneralDashboard: React.FC = () => {
     });
   }, [contracts, selectedUnit]);
 
+  // Contracts in selectedUnit scope
+  const unitScopedContracts = useMemo(() => {
+    if (selectedUnit === 'ALL') return contracts;
+    return contracts.filter((c) => c.unit === selectedUnit);
+  }, [contracts, selectedUnit]);
+
+  const scopedTotalMonthly = useMemo(() => {
+    const currentMonth = new Date().getMonth() + 1;
+    return activeContracts.reduce(
+      (acc, c) => acc + getContractCostInMonth(c, selectedYear, currentMonth),
+      0
+    );
+  }, [activeContracts, selectedYear]);
+
+  const scopedTotalAnnual = useMemo(() => {
+    return activeContracts.reduce((acc, c) => acc + getContractAnnualCost(c, selectedYear), 0);
+  }, [activeContracts, selectedYear]);
+
+  const scopedExpiringCount = useMemo(() => {
+    return alerts.filter(
+      (a) =>
+        (selectedUnit === 'ALL' || a.unit === selectedUnit) &&
+        a.daysRemaining >= 0 &&
+        a.daysRemaining <= 90
+    ).length;
+  }, [alerts, selectedUnit]);
+
   // Current month active invoices schedule sorted by due day
   const upcomingInvoices = useMemo(() => {
     return contracts
@@ -65,26 +98,25 @@ export const GeneralDashboard: React.FC = () => {
       .map((c) => {
         const dueDay = c.invoiceDueDay || 10;
         const currentMonth = new Date().getMonth() + 1;
-        let val = c.monthlyValue;
+        let val = Number(c.monthlyValue) || 0;
         if (c.isVariable && c.variableExpenses) {
           const exp = c.variableExpenses.find((e) => e.month === currentMonth && e.year === selectedYear);
           if (exp) val = exp.value;
         }
 
-        // Calculation of next invoice date
         const today = new Date();
         const currentDay = today.getDate();
         let daysUntil = dueDay - currentDay;
         let isNextMonth = false;
         if (daysUntil < 0) {
-          daysUntil = 30 + daysUntil; // approximate next month
+          daysUntil = 30 + daysUntil;
           isNextMonth = true;
         }
 
         return {
           contract: c,
           dueDay,
-          monthlyValue: val,
+          invoiceValue: val,
           daysUntil,
           isNextMonth,
           isUrgent: daysUntil <= 7 && !isNextMonth,
@@ -99,12 +131,10 @@ export const GeneralDashboard: React.FC = () => {
     const currentMonth = new Date().getMonth() + 1;
 
     activeContracts.forEach((c) => {
-      let val = c.monthlyValue;
-      if (c.isVariable && c.variableExpenses) {
-        const exp = c.variableExpenses.find((e) => e.month === currentMonth && e.year === selectedYear);
-        if (exp) val = exp.value;
+      const val = getContractCostInMonth(c, selectedYear, currentMonth);
+      if (val > 0 || c.billingCycle !== 'Pagamento Único') {
+        map.set(c.category, (map.get(c.category) || 0) + val);
       }
-      map.set(c.category, (map.get(c.category) || 0) + val);
     });
 
     const total = Array.from(map.values()).reduce((a, b) => a + b, 0);
@@ -121,39 +151,36 @@ export const GeneralDashboard: React.FC = () => {
     return { items, total };
   }, [activeContracts, selectedYear]);
 
-  // 2. Gastos Mensais (Janeiro -> Dezembro) para Ano Atual e Ano Anterior
+  // Check if there is any real data in the previous year (never fabricate fake history)
+  const hasPreviousYearData = useMemo(
+    () => hasRealDataForYear(activeContracts, selectedYear - 1),
+    [activeContracts, selectedYear]
+  );
+
+  const isComparingPrevYear = compareWithPreviousYear && hasPreviousYearData;
+
+  // 2. Gastos Mensais (Janeiro -> Dezembro) para Ano Atual e Ano Anterior (somente dados reais)
   const monthlyData = useMemo(() => {
     const currentYearData: number[] = [];
     const prevYearData: number[] = [];
 
     for (let m = 1; m <= 12; m++) {
-      // Current year sum
       let sumCurrent = 0;
-      activeContracts.forEach((c) => {
-        if (c.isVariable && c.variableExpenses && c.variableExpenses.length > 0) {
-          const exp = c.variableExpenses.find((e) => e.month === m && e.year === selectedYear);
-          sumCurrent += exp ? exp.value : c.monthlyValue;
-        } else {
-          sumCurrent += c.monthlyValue;
-        }
-      });
-      currentYearData.push(sumCurrent);
-
-      // Previous year simulated / baseline (-4.8% average inflation/growth baseline)
       let sumPrev = 0;
+
       activeContracts.forEach((c) => {
-        if (c.isVariable && c.variableExpenses && c.variableExpenses.length > 0) {
-          const exp = c.variableExpenses.find((e) => e.month === m && e.year === selectedYear - 1);
-          sumPrev += exp ? exp.value : Math.round(c.monthlyValue * 0.94);
-        } else {
-          sumPrev += Math.round(c.monthlyValue * 0.94);
+        sumCurrent += getContractCostInMonth(c, selectedYear, m);
+        if (hasPreviousYearData) {
+          sumPrev += getContractCostInMonth(c, selectedYear - 1, m);
         }
       });
+
+      currentYearData.push(sumCurrent);
       prevYearData.push(sumPrev);
     }
 
     return { currentYearData, prevYearData };
-  }, [activeContracts, selectedYear]);
+  }, [activeContracts, selectedYear, hasPreviousYearData]);
 
   // 3. Evolução de Custos Acumulada (Janeiro -> Dezembro)
   const cumulativeData = useMemo(() => {
@@ -175,11 +202,7 @@ export const GeneralDashboard: React.FC = () => {
     const currentMonth = new Date().getMonth() + 1;
 
     activeContracts.forEach((c) => {
-      let val = c.monthlyValue;
-      if (c.isVariable && c.variableExpenses) {
-        const exp = c.variableExpenses.find((e) => e.month === currentMonth && e.year === selectedYear);
-        if (exp) val = exp.value;
-      }
+      const val = getContractCostInMonth(c, selectedYear, currentMonth);
       const existing = map.get(c.supplier) || { total: 0, count: 0, category: c.category };
       map.set(c.supplier, {
         total: existing.total + val,
@@ -201,10 +224,10 @@ export const GeneralDashboard: React.FC = () => {
 
   // 5. Contratos por Status
   const statusStats = useMemo(() => {
-    const active = contracts.filter((c) => c.status === 'Ativo').length;
-    const suspended = contracts.filter((c) => c.status === 'Suspenso').length;
-    const cancelled = contracts.filter((c) => c.status === 'Cancelado').length;
-    const total = contracts.length;
+    const active = unitScopedContracts.filter((c) => c.status === 'Ativo').length;
+    const suspended = unitScopedContracts.filter((c) => c.status === 'Suspenso').length;
+    const cancelled = unitScopedContracts.filter((c) => c.status === 'Cancelado').length;
+    const total = unitScopedContracts.length;
     const divisor = total || 1;
 
     return {
@@ -213,12 +236,12 @@ export const GeneralDashboard: React.FC = () => {
       cancelled: { count: cancelled, percent: total > 0 ? (cancelled / divisor) * 100 : 0, color: '#94A3B8' },
       total,
     };
-  }, [contracts]);
+  }, [unitScopedContracts]);
 
   // Max value for monthly chart scaling
   const maxMonthlyVal = Math.max(
     ...monthlyData.currentYearData,
-    ...(compareWithPreviousYear ? monthlyData.prevYearData : [0]),
+    ...(isComparingPrevYear ? monthlyData.prevYearData : [0]),
     1
   );
 
@@ -344,8 +367,8 @@ export const GeneralDashboard: React.FC = () => {
               <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/mês</span>
             </div>
             <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-              <span>{totalMonthly > 0 ? ((totalMonthlyMatrizSimon / totalMonthly) * 100).toFixed(1) : 0}% do custo total</span>
-              <span className="font-mono text-slate-600 dark:text-slate-300">{formatCurrency(totalMonthlyMatrizSimon * 12)}/ano</span>
+              <span>{totalMonthly > 0 ? ((totalMonthlyMatrizSimon / totalMonthly) * 100).toFixed(1) : 0}% do custo mensal</span>
+              <span className="font-mono text-slate-600 dark:text-slate-300">{formatCurrency(totalAnnualMatrizSimon)}/ano</span>
             </div>
           </div>
 
@@ -372,8 +395,8 @@ export const GeneralDashboard: React.FC = () => {
               <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/mês</span>
             </div>
             <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-              <span>{totalMonthly > 0 ? ((totalMonthlyFilialDicompel / totalMonthly) * 100).toFixed(1) : 0}% do custo total</span>
-              <span className="font-mono text-slate-600 dark:text-slate-300">{formatCurrency(totalMonthlyFilialDicompel * 12)}/ano</span>
+              <span>{totalMonthly > 0 ? ((totalMonthlyFilialDicompel / totalMonthly) * 100).toFixed(1) : 0}% do custo mensal</span>
+              <span className="font-mono text-slate-600 dark:text-slate-300">{formatCurrency(totalAnnualFilialDicompel)}/ano</span>
             </div>
           </div>
 
@@ -401,7 +424,7 @@ export const GeneralDashboard: React.FC = () => {
             </div>
             <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
               <span>Licenças Microsoft e Hospedagem</span>
-              <span className="font-mono text-slate-600 dark:text-slate-300">{formatCurrency(totalMonthlyCompartilhado * 12)}/ano</span>
+              <span className="font-mono text-slate-600 dark:text-slate-300">{formatCurrency(totalAnnualCompartilhado)}/ano</span>
             </div>
           </div>
         </div>
@@ -413,7 +436,7 @@ export const GeneralDashboard: React.FC = () => {
         <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Total Mensal Recorrente
+              Custo Mensal (Competência)
             </span>
             <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <DollarSign className="w-4 h-4" />
@@ -421,13 +444,13 @@ export const GeneralDashboard: React.FC = () => {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
-              {formatCurrency(totalMonthly)}
+              {formatCurrency(scopedTotalMonthly)}
             </span>
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-            <span>Competência corrente</span>
+            <span>{selectedUnit === 'ALL' ? 'Rateio por ciclo' : selectedUnit}</span>
             <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-0.5">
-              <ArrowUpRight className="w-3 h-3" /> Faturado
+              <ArrowUpRight className="w-3 h-3" /> Mensalizado
             </span>
           </div>
         </div>
@@ -444,12 +467,12 @@ export const GeneralDashboard: React.FC = () => {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
-              {formatCurrency(totalAnnual)}
+              {formatCurrency(scopedTotalAnnual)}
             </span>
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
             <span>Exercício {selectedYear}</span>
-            <span className="text-slate-600 dark:text-slate-300 font-medium">12 meses</span>
+            <span className="text-slate-600 dark:text-slate-300 font-medium">Conforme ciclos</span>
           </div>
         </div>
 
@@ -465,14 +488,14 @@ export const GeneralDashboard: React.FC = () => {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
-              {activeContractsCount}
+              {activeContracts.length}
             </span>
-            <span className="text-xs text-slate-400">de {contracts.length} cadastrados</span>
+            <span className="text-xs text-slate-400">de {unitScopedContracts.length} cadastrados</span>
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
             <span>Disponibilidade operacional</span>
             <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-              {((activeContractsCount / (contracts.length || 1)) * 100).toFixed(0)}% ativos
+              {((activeContracts.length / (unitScopedContracts.length || 1)) * 100).toFixed(0)}% ativos
             </span>
           </div>
         </div>
@@ -492,7 +515,7 @@ export const GeneralDashboard: React.FC = () => {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400">
-              {expiringContractsCount}
+              {scopedExpiringCount}
             </span>
             <span className="text-xs text-slate-400">em até 90 dias</span>
           </div>
@@ -639,18 +662,24 @@ export const GeneralDashboard: React.FC = () => {
               </p>
             </div>
 
-            {/* Toggle Ano Atual vs Ano Anterior */}
+            {/* Toggle Ano Atual vs Ano Anterior (somente se houver registros reais no ano anterior) */}
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => setCompareWithPreviousYear(!compareWithPreviousYear)}
-                className={`px-2.5 py-1 text-xs rounded-md font-medium border transition-colors ${
-                  compareWithPreviousYear
-                    ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/40 dark:border-blue-800 dark:text-blue-300'
-                    : 'bg-slate-50 border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
-                }`}
-              >
-                Comparar c/ {selectedYear - 1}
-              </button>
+              {hasPreviousYearData ? (
+                <button
+                  onClick={() => setCompareWithPreviousYear(!compareWithPreviousYear)}
+                  className={`px-2.5 py-1 text-xs rounded-md font-medium border transition-colors ${
+                    compareWithPreviousYear
+                      ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/40 dark:border-blue-800 dark:text-blue-300'
+                      : 'bg-slate-50 border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400'
+                  }`}
+                >
+                  Comparar c/ {selectedYear - 1}
+                </button>
+              ) : (
+                <span className="px-2.5 py-1 text-[11px] rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                  Sem dados em {selectedYear - 1}
+                </span>
+              )}
             </div>
           </div>
 
@@ -678,7 +707,7 @@ export const GeneralDashboard: React.FC = () => {
                       <p className="text-blue-300">
                         {selectedYear}: <strong>{formatCurrency(val)}</strong>
                       </p>
-                      {compareWithPreviousYear && (
+                      {isComparingPrevYear && (
                         <p className="text-slate-400">
                           {selectedYear - 1}: {formatCurrency(prevVal)}
                         </p>
@@ -688,7 +717,7 @@ export const GeneralDashboard: React.FC = () => {
 
                   {/* Bars side-by-side or stacked */}
                   <div className="w-full flex items-end justify-center gap-1 h-[85%]">
-                    {compareWithPreviousYear && (
+                    {isComparingPrevYear && (
                       <div
                         style={{ height: `${prevHeightPercent}%` }}
                         className="w-1/2 bg-slate-200 dark:bg-slate-700 rounded-t-sm transition-all"
@@ -717,7 +746,7 @@ export const GeneralDashboard: React.FC = () => {
               <span className="w-3 h-3 bg-blue-600 rounded-xs" />
               <span>Ano Atual ({selectedYear})</span>
             </div>
-            {compareWithPreviousYear && (
+            {isComparingPrevYear && (
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-3 bg-slate-300 dark:bg-slate-700 rounded-xs" />
                 <span>Ano Anterior ({selectedYear - 1})</span>
@@ -955,7 +984,7 @@ export const GeneralDashboard: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {upcomingInvoices.map(({ contract, dueDay, monthlyValue, daysUntil, isNextMonth, isUrgent }) => (
+            {upcomingInvoices.map(({ contract, dueDay, invoiceValue, daysUntil, isNextMonth, isUrgent }) => (
               <div
                 key={contract.id}
                 className={`p-3.5 rounded-xl border transition-all ${
@@ -989,14 +1018,16 @@ export const GeneralDashboard: React.FC = () => {
 
                   <div className="text-right shrink-0">
                     <span className="text-xs font-mono font-bold text-slate-900 dark:text-white block">
-                      {formatCurrency(monthlyValue)}
+                      {formatCurrency(invoiceValue)}
                     </span>
-                    <span className="text-[10px] text-slate-400">/mês</span>
+                    <span className="text-[10px] text-slate-400">
+                      {getContractCycleShortSuffix(contract.billingCycle)}
+                    </span>
                   </div>
                 </div>
 
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-1 mb-2.5">
-                  {contract.serviceDescription}
+                  {contract.serviceDescription || contract.category}
                 </p>
 
                 <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/60 flex items-center justify-between text-xs">

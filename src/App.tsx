@@ -14,6 +14,7 @@ import { ExpirationsView } from './components/expirations/ExpirationsView';
 import { ReportsView } from './components/reports/ReportsView';
 import { AuditLogsView } from './components/audit/AuditLogsView';
 import { SettingsView } from './components/settings/SettingsView';
+import { DocumentationView } from './components/docs/DocumentationView';
 import { LoginScreen } from './components/auth/LoginScreen';
 
 const MainContent: React.FC = () => {
@@ -28,6 +29,7 @@ const MainContent: React.FC = () => {
           {activeTab === 'contracts' && <ContractsList />}
           {activeTab === 'expirations' && <ExpirationsView />}
           {activeTab === 'reports' && <ReportsView />}
+          {activeTab === 'docs' && <DocumentationView />}
           {activeTab === 'audit' && userRole === 'admin' && <AuditLogsView />}
           {activeTab === 'settings' && userRole === 'admin' && <SettingsView />}
         </div>

@@ -197,7 +197,8 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
                       <th className="py-2 px-3">Serviço</th>
                       <th className="py-2 px-3">Dia Fatura</th>
                       <th className="py-2 px-3">Venc. Contrato</th>
-                      <th className="py-2 px-3">Valor Mensal</th>
+                      <th className="py-2 px-3">Ciclo</th>
+                      <th className="py-2 px-3">Valor</th>
                       <th className="py-2 px-3">Status</th>
                     </tr>
                   </thead>
@@ -224,6 +225,9 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
                           ) : (
                             formatDate(row.endDate || '')
                           )}
+                        </td>
+                        <td className="py-1.5 px-3 font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap">
+                          {row.billingCycle || 'Mensal'}
                         </td>
                         <td className="py-1.5 px-3 font-mono font-bold text-slate-900 dark:text-white">
                           {formatCurrency(row.monthlyValue || 0)}

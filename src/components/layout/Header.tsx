@@ -38,6 +38,8 @@ export const Header: React.FC = () => {
         return 'Controle de Vencimentos';
       case 'reports':
         return 'Relatórios Financeiros';
+      case 'docs':
+        return 'Apresentação & Manual';
       case 'audit':
         return 'Logs de Auditoria';
       case 'settings':

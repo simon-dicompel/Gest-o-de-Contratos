@@ -1,6 +1,6 @@
 export type ContractCategory = string;
 
-export type BillingCycle = 'Mensal' | 'Trimestral' | 'Semestral' | 'Anual';
+export type BillingCycle = 'Mensal' | 'Trimestral' | 'Semestral' | 'Anual' | 'Pagamento Único';
 
 export type ContractStatus = 'Ativo' | 'Suspenso' | 'Cancelado';
 

@@ -9,7 +9,8 @@ import {
   Layers,
   Sparkles,
   TrendingUp,
-  Server
+  Server,
+  Presentation
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatCurrency } from '../../utils/formatters';
@@ -51,6 +52,13 @@ export const Sidebar: React.FC = () => {
       id: 'reports',
       label: 'Relatórios & Custos',
       icon: BarChart3,
+      badge: null,
+      adminOnly: false,
+    },
+    {
+      id: 'docs',
+      label: 'Apresentação & Manual',
+      icon: Presentation,
       badge: null,
       adminOnly: false,
     },
