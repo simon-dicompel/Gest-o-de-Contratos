@@ -1115,6 +1115,14 @@ class SqlDatabase {
     }
   }
 
+  async clearContractsOnly(): Promise<void> {
+    if (this.useAzureSql) {
+      await this.mssqlPool!.request().query('DELETE FROM dbo.contracts');
+    } else {
+      this.sqlite!.exec('DELETE FROM contracts;');
+    }
+  }
+
   async clearAllContracts(): Promise<void> {
     if (this.useAzureSql) {
       await this.mssqlPool!.request().query('DELETE FROM dbo.contracts');

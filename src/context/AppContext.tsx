@@ -81,7 +81,10 @@ interface AppContextType {
   updateVariableExpenses: (contractId: string, expenses: MonthlyExpense[]) => Promise<void>;
   addAttachment: (contractId: string, attachment: Omit<ContractAttachment, 'id' | 'uploadDate'>) => Promise<void>;
   removeAttachment: (contractId: string, attachmentId: string) => Promise<void>;
-  importContractsList: (newContracts: Partial<Contract>[]) => Promise<{ added: number }>;
+  importContractsList: (
+    newContracts: Partial<Contract>[],
+    options?: { replaceExisting?: boolean }
+  ) => Promise<{ added: number }>;
   addCategory: (name: string) => Promise<{ success: boolean; category?: string; error?: string }>;
   removeCategory: (name: string) => Promise<void>;
   clearAllData: () => Promise<void>;
@@ -333,10 +336,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     await refreshData();
   };
 
-  const importContractsList = async (newContracts: Partial<Contract>[]) => {
+  const importContractsList = async (
+    newContracts: Partial<Contract>[],
+    options?: { replaceExisting?: boolean }
+  ) => {
     const res = await apiRequest<{ added: number }>('/api/contracts/import', {
       method: 'POST',
-      body: JSON.stringify({ contracts: newContracts }),
+      body: JSON.stringify({
+        contracts: newContracts,
+        replaceExisting: Boolean(options?.replaceExisting),
+      }),
     });
     await refreshData();
     return { added: res.added };

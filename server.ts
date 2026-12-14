@@ -703,15 +703,34 @@ async function startServer() {
 
   app.post('/api/contracts/import', requireAuth, requireOperatorOrAdmin, async (req: AuthenticatedRequest, res) => {
     try {
-      const body = req.body as { contracts?: Partial<ContractRecord>[] };
+      const body = req.body as { contracts?: Partial<ContractRecord>[]; replaceExisting?: boolean };
       const list = Array.isArray(body.contracts) ? body.contracts : [];
+      const replaceExisting = Boolean(body.replaceExisting);
+
+      if (replaceExisting && req.authUser?.role !== 'admin') {
+        res.status(403).json({
+          error: 'Apenas administradores podem substituir toda a base ao importar uma planilha.',
+        });
+        return;
+      }
+
+      if (list.length === 0) {
+        res.status(400).json({ error: 'Nenhum contrato válido enviado para importação.' });
+        return;
+      }
+
+      if (replaceExisting) {
+        await db.clearContractsOnly();
+      }
+
       const createdList: ContractRecord[] = [];
       const now = new Date().toISOString();
+      const defaultStartDate = `${new Date().getFullYear()}-01-01`;
 
       for (let idx = 0; idx < list.length; idx++) {
         const nc = list[idx];
         const contract: ContractRecord = {
-          id: nc.id || `ct-imp-${Date.now()}-${idx}-${crypto.randomUUID().slice(0, 3)}`,
+          id: `ct-imp-${Date.now()}-${idx}-${crypto.randomUUID().slice(0, 6)}`,
           unit:
             nc.unit === 'Filial Dicompel' || nc.unit === 'Compartilhado'
               ? nc.unit
@@ -720,7 +739,7 @@ async function startServer() {
           category: String(nc.category || 'Outros').trim() || 'Outros',
           supplier: String(nc.supplier || 'Fornecedor Importado').trim(),
           serviceDescription: String(nc.serviceDescription || '').trim(),
-          startDate: String(nc.startDate || '2026-01-01'),
+          startDate: String(nc.startDate || defaultStartDate),
           endDate: nc.isIndeterminate ? 'INDETERMINADO' : String(nc.endDate || 'INDETERMINADO'),
           isIndeterminate: Boolean(nc.isIndeterminate),
           monthlyValue: Number(nc.monthlyValue) || 0,
@@ -734,7 +753,7 @@ async function startServer() {
               : 'Mensal',
           quantity: Math.max(1, Number(nc.quantity) || 1),
           status: nc.status === 'Suspenso' || nc.status === 'Cancelado' ? nc.status : 'Ativo',
-          observations: String(nc.observations || 'Importado via planilha Excel'),
+          observations: String(nc.observations || ''),
           isVariable: Boolean(nc.isVariable),
           variableExpenses: Array.isArray(nc.variableExpenses) ? nc.variableExpenses : [],
           attachments: Array.isArray(nc.attachments) ? nc.attachments : [],
@@ -749,9 +768,11 @@ async function startServer() {
       await createAuditEntry(
         req,
         'IMPORT',
-        `Importação em massa via planilha realizada: ${createdList.length} contratos inseridos`
+        replaceExisting
+          ? `Base de contratos substituída via planilha Excel: ${createdList.length} contratos ativos importados`
+          : `Importação em massa via planilha realizada: ${createdList.length} contratos adicionados`
       );
-      res.status(201).json({ added: createdList.length, contracts: createdList });
+      res.status(201).json({ added: createdList.length, replaced: replaceExisting, contracts: createdList });
     } catch (err) {
       console.error('Erro ao importar contratos:', err);
       res.status(500).json({ error: 'Erro ao importar contratos.' });

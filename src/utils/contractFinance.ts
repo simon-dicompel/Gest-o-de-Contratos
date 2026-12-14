@@ -9,10 +9,15 @@ export const BILLING_CYCLES: BillingCycle[] = [
 ];
 
 /**
- * Parses dates stored as YYYY-MM-DD, DD/MM/YYYY, ISO timestamps, or Excel serial numbers.
+ * Parses dates stored as YYYY-MM-DD, DD/MM/YYYY, DD/MM/YY, Date objects, ISO timestamps, or Excel serial numbers.
  */
-export function parseFlexibleDate(value?: string | number | null): Date | null {
+export function parseFlexibleDate(value?: string | number | Date | null): Date | null {
   if (value === undefined || value === null) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime())
+      ? null
+      : new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  }
   const raw = String(value).trim();
   if (!raw || raw.toUpperCase() === 'INDETERMINADO') return null;
 
@@ -48,11 +53,32 @@ export function parseFlexibleDate(value?: string | number | null): Date | null {
     }
   }
 
+  // DD/MM/YY or DD-MM-YY
+  const brShortMatch = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2})(?!\d)/);
+  if (brShortMatch) {
+    const day = parseInt(brShortMatch[1], 10);
+    const month = parseInt(brShortMatch[2], 10);
+    const twoDigitYear = parseInt(brShortMatch[3], 10);
+    const year = twoDigitYear >= 70 ? 1900 + twoDigitYear : 2000 + twoDigitYear;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return new Date(year, month - 1, day);
+    }
+  }
+
   return null;
 }
 
 export function normalizeDateToIso(value: unknown, fallback = ''): string {
   if (value === undefined || value === null) return fallback;
+  if (value instanceof Date) {
+    const parsed = parseFlexibleDate(value);
+    if (!parsed) return fallback;
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
   const raw = String(value).trim();
   if (!raw) return fallback;
   if (raw.toUpperCase().includes('INDETERMINAD')) return 'INDETERMINADO';

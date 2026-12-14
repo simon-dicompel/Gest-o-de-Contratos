@@ -1,25 +1,150 @@
-import React, { useState, useRef } from 'react';
-import { X, Upload, FileSpreadsheet, Download, AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
+import React, { useState, useRef, useMemo } from 'react';
+import {
+  X,
+  Upload,
+  FileSpreadsheet,
+  Download,
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  RefreshCw,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { parseExcelFile, downloadExcelTemplate } from '../../utils/exportImport';
-import { Contract } from '../../types';
+import { BillingCycle, Contract } from '../../types';
 import { formatCurrency, formatDate } from '../../utils/formatters';
+import {
+  BILLING_CYCLES,
+  getContractAnnualCost,
+  getContractMonthlyEquivalent,
+} from '../../utils/contractFinance';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
 }
 
+function normalizeMatchKey(value?: string): string {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
 export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
-  const { importContractsList, canManageContracts } = useApp();
+  const {
+    importContractsList,
+    canManageContracts,
+    contracts: existingContracts,
+    categories,
+    selectedYear,
+    userRole,
+  } = useApp();
 
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [parsedData, setParsedData] = useState<Partial<Contract>[]>([]);
   const [parseErrors, setParseErrors] = useState<string[]>([]);
+  const [parseWarnings, setParseWarnings] = useState<string[]>([]);
+  const [multiplyByQuantity, setMultiplyByQuantity] = useState(false);
+  const [importMode, setImportMode] = useState<'append' | 'replace'>('append');
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const existingContractKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const c of existingContracts) {
+      keys.add(
+        `${c.unit}|${normalizeMatchKey(c.supplier)}|${normalizeMatchKey(c.serviceDescription)}|${normalizeMatchKey(c.contractNumber)}`
+      );
+    }
+    return keys;
+  }, [existingContracts]);
+
+  const hasQtyGreaterThanOne = useMemo(
+    () => parsedData.some((row) => (row.quantity || 1) > 1),
+    [parsedData]
+  );
+
+  const effectiveContracts = useMemo(() => {
+    return parsedData.map((row) => {
+      const qty = Math.max(1, Number(row.quantity) || 1);
+      const baseValue = Number(row.monthlyValue) || 0;
+      const effectiveValue = multiplyByQuantity && qty > 1 ? Number((baseValue * qty).toFixed(2)) : baseValue;
+      return {
+        ...row,
+        monthlyValue: effectiveValue,
+      };
+    });
+  }, [parsedData, multiplyByQuantity]);
+
+  const reconciliation = useMemo(() => {
+    const activeRows = effectiveContracts.filter((c) => (c.status || 'Ativo') === 'Ativo');
+    let rawExcelSum = 0;
+    let monthlyEquivalentTotal = 0;
+    let annualProjectedTotal = 0;
+    let existingMatchCount = 0;
+
+    const cycleStats = new Map<BillingCycle, { count: number; rawSum: number }>();
+    for (const cycle of BILLING_CYCLES) {
+      cycleStats.set(cycle, { count: 0, rawSum: 0 });
+    }
+
+    for (const row of effectiveContracts) {
+      const key = `${row.unit || 'Matriz Simon'}|${normalizeMatchKey(row.supplier)}|${normalizeMatchKey(row.serviceDescription)}|${normalizeMatchKey(row.contractNumber)}`;
+      if (existingContractKeys.has(key)) {
+        existingMatchCount += 1;
+      }
+    }
+
+    for (const row of activeRows) {
+      const val = Number(row.monthlyValue) || 0;
+      const cycle = (row.billingCycle || 'Mensal') as BillingCycle;
+      rawExcelSum += val;
+      monthlyEquivalentTotal += getContractMonthlyEquivalent({
+        monthlyValue: val,
+        billingCycle: cycle,
+      });
+      annualProjectedTotal += getContractAnnualCost(
+        {
+          ...(row as Contract),
+          monthlyValue: val,
+          billingCycle: cycle,
+          status: 'Ativo',
+          startDate: row.startDate || `${selectedYear}-01-01`,
+          endDate: row.endDate || 'INDETERMINADO',
+          isIndeterminate: row.isIndeterminate ?? true,
+        },
+        selectedYear
+      );
+
+      const current = cycleStats.get(cycle) || { count: 0, rawSum: 0 };
+      current.count += 1;
+      current.rawSum += val;
+      cycleStats.set(cycle, current);
+    }
+
+    const cycleBreakdown = BILLING_CYCLES.map((cycle) => ({
+      cycle,
+      ...(cycleStats.get(cycle) || { count: 0, rawSum: 0 }),
+    })).filter((entry) => entry.count > 0);
+
+    const hasNonMonthlyCycles = cycleBreakdown.some((c) => c.cycle !== 'Mensal');
+
+    return {
+      totalRows: effectiveContracts.length,
+      activeCount: activeRows.length,
+      inactiveCount: effectiveContracts.length - activeRows.length,
+      rawExcelSum,
+      monthlyEquivalentTotal,
+      annualProjectedTotal,
+      cycleBreakdown,
+      hasNonMonthlyCycles,
+      existingMatchCount,
+    };
+  }, [effectiveContracts, existingContractKeys, selectedYear]);
 
   if (!isOpen) return null;
 
@@ -27,15 +152,23 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
     setFile(selectedFile);
     setLoading(true);
     setParseErrors([]);
+    setParseWarnings([]);
     setSuccessMessage(null);
 
     try {
-      const result = await parseExcelFile(selectedFile);
+      const result = await parseExcelFile(selectedFile, {
+        defaultYear: selectedYear,
+        existingCategories: categories,
+      });
       setParsedData(result.contracts);
       setParseErrors(result.errors);
-    } catch (err: any) {
-      setParseErrors([err.message || 'Erro ao processar planilha']);
+      setParseWarnings(result.warnings);
+      setMultiplyByQuantity(result.unitPriceDetected);
+      setImportMode('append');
+    } catch (err: unknown) {
+      setParseErrors([err instanceof Error ? err.message : 'Erro ao processar planilha']);
       setParsedData([]);
+      setParseWarnings([]);
     } finally {
       setLoading(false);
     }
@@ -49,16 +182,19 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
   };
 
   const handleConfirmImport = async () => {
-    if (!canManageContracts) {
+    if (!canManageContracts || effectiveContracts.length === 0) {
       return;
     }
 
-    if (parsedData.length === 0) return;
-
     setLoading(true);
     try {
-      const res = await importContractsList(parsedData);
-      setSuccessMessage(`Importação concluída com sucesso! ${res.added} novos contratos adicionados.`);
+      const replaceExisting = importMode === 'replace' && userRole === 'admin';
+      const res = await importContractsList(effectiveContracts, { replaceExisting });
+      setSuccessMessage(
+        replaceExisting
+          ? `Base substituída com sucesso! ${res.added} contratos importados.`
+          : `Importação concluída com sucesso! ${res.added} novos contratos adicionados.`
+      );
       setTimeout(() => {
         onClose();
       }, 1400);
@@ -71,7 +207,7 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-4xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-5xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -80,10 +216,10 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                Importação em Massa via Planilha Excel (.xlsx)
+                Importação em Massa via Planilha Excel (.xlsx / .csv)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Cadastre dezenas de contratos corporativos de uma única vez
+                Confira o rateio mensal e a projeção anual antes de confirmar a importação
               </p>
             </div>
           </div>
@@ -96,7 +232,7 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+        <div className="p-6 space-y-4 max-h-[78vh] overflow-y-auto">
           {/* Action Row: Download Template */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 gap-3">
             <div>
@@ -104,7 +240,7 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 Precisa do modelo padrão de preenchimento?
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Baixe nossa planilha de exemplo com as colunas já formatadas (Categoria, Fornecedor, Início, Vencimento, Valor, etc.)
+                Inclui exemplos com ciclos Mensal, Anual e Pagamento Único. Coluna &quot;Valor&quot; representa o valor do ciclo do contrato.
               </p>
             </div>
             <button
@@ -121,7 +257,7 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
             onDragOver={(e) => e.preventDefault()}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-500 rounded-2xl p-8 text-center cursor-pointer transition-colors bg-white dark:bg-slate-900"
+            className="border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-500 rounded-2xl p-6 text-center cursor-pointer transition-colors bg-white dark:bg-slate-900"
           >
             <input
               type="file"
@@ -134,20 +270,20 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 }
               }}
             />
-            <Upload className="w-10 h-10 text-slate-400 mx-auto mb-2" />
+            <Upload className="w-8 h-8 text-slate-400 mx-auto mb-2" />
             <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
               {file ? file.name : 'Arraste a planilha aqui ou clique para selecionar'}
             </p>
             <p className="text-xs text-slate-400 mt-1">
-              Formatos aceitos: Microsoft Excel (.xlsx, .xls) ou CSV
+              Formatos aceitos: Microsoft Excel (.xlsx, .xls) ou CSV (; ou ,)
             </p>
           </div>
 
           {/* Loading */}
           {loading && (
-            <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
+            <div className="flex items-center justify-center gap-2 py-4 text-xs text-slate-500">
               <RefreshCw className="w-4 h-4 animate-spin text-blue-600" />
-              <span>Processando e validando linhas da planilha...</span>
+              <span>Processando e conciliando valores da planilha...</span>
             </div>
           )}
 
@@ -155,8 +291,8 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
           {parseErrors.length > 0 && (
             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-xs text-rose-800 dark:text-rose-300 space-y-1">
               <div className="flex items-center gap-1.5 font-bold">
-                <AlertCircle className="w-4 h-4" />
-                <span>Inconsistências encontradas na planilha:</span>
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>Inconsistências que impediram a leitura de algumas linhas:</span>
               </div>
               <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
                 {parseErrors.map((err, i) => (
@@ -166,77 +302,256 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
             </div>
           )}
 
+          {/* Non-blocking Warnings */}
+          {parseWarnings.length > 0 && (
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs text-amber-800 dark:text-amber-300 space-y-1">
+              <div className="flex items-center gap-1.5 font-bold">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Pontos de atenção detectados na conferência:</span>
+              </div>
+              <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
+                {parseWarnings.map((warn, i) => (
+                  <li key={i}>{warn}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Success Message */}
           {successMessage && (
             <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{successMessage}</span>
             </div>
           )}
 
-          {/* Preview of Parsed Contracts */}
+          {/* Financial Reconciliation & Options */}
           {parsedData.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                  Prévia dos Contratos Identificados ({parsedData.length} linhas válidas)
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Verifique os dados antes de confirmar a importação
-                </span>
+            <div className="space-y-3">
+              {/* Reconciliation Summary */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wide">
+                    Conciliação Financeira da Planilha (Exercício {selectedYear})
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {reconciliation.activeCount} ativos
+                    {reconciliation.inactiveCount > 0
+                      ? ` • ${reconciliation.inactiveCount} suspensos/cancelados`
+                      : ''}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Contratos Válidos</p>
+                    <p className="text-base font-bold text-slate-900 dark:text-white font-mono">
+                      {reconciliation.totalRows}
+                    </p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Soma Bruta (Col. Valor)
+                    </p>
+                    <p className="text-base font-bold text-slate-900 dark:text-white font-mono">
+                      {formatCurrency(reconciliation.rawExcelSum)}
+                    </p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900/60">
+                    <p className="text-[11px] text-blue-600 dark:text-blue-400 font-medium">
+                      Equivalente Mensal (Dashboard)
+                    </p>
+                    <p className="text-base font-bold text-blue-700 dark:text-blue-300 font-mono">
+                      {formatCurrency(reconciliation.monthlyEquivalentTotal)}
+                    </p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900/60">
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                      Projeção Anual ({selectedYear})
+                    </p>
+                    <p className="text-base font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                      {formatCurrency(reconciliation.annualProjectedTotal)}
+                    </p>
+                  </div>
+                </div>
+
+                {reconciliation.cycleBreakdown.length > 0 && (
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+                    <p>
+                      <span className="font-semibold">Composição dos ativos por ciclo:</span>{' '}
+                      {reconciliation.cycleBreakdown
+                        .map(
+                          (item) =>
+                            `${item.count} ${item.cycle} (${formatCurrency(item.rawSum)})`
+                        )
+                        .join(' • ')}
+                    </p>
+                    {reconciliation.hasNonMonthlyCycles && (
+                      <p className="text-slate-500 dark:text-slate-400">
+                        A &quot;Soma Bruta&quot; do Excel mistura ciclos diferentes; no Dashboard, contratos Anuais (÷12), Trimestrais (÷3) e Semestrais (÷6) são mensalizados automaticamente e itens de &quot;Pagamento Único&quot; entram 1x no mês da compra.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
-              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-800 sticky top-0 text-slate-600 dark:text-slate-300 font-semibold">
-                    <tr>
-                      <th className="py-2 px-3">Unidade</th>
-                      <th className="py-2 px-3">Nº Contrato</th>
-                      <th className="py-2 px-3">Categoria</th>
-                      <th className="py-2 px-3">Fornecedor</th>
-                      <th className="py-2 px-3">Serviço</th>
-                      <th className="py-2 px-3">Dia Fatura</th>
-                      <th className="py-2 px-3">Venc. Contrato</th>
-                      <th className="py-2 px-3">Ciclo</th>
-                      <th className="py-2 px-3">Valor</th>
-                      <th className="py-2 px-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {parsedData.map((row, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50">
-                        <td className="py-1.5 px-3">
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">
-                            {row.unit || 'Matriz Simon'}
-                          </span>
-                        </td>
-                        <td className="py-1.5 px-3 font-mono font-bold text-slate-700 dark:text-slate-300">
-                          {row.contractNumber || '-'}
-                        </td>
-                        <td className="py-1.5 px-3 text-slate-600 dark:text-slate-400">{row.category}</td>
-                        <td className="py-1.5 px-3 font-semibold text-slate-900 dark:text-white">{row.supplier}</td>
-                        <td className="py-1.5 px-3 text-slate-600 dark:text-slate-300 truncate max-w-xs">{row.serviceDescription}</td>
-                        <td className="py-1.5 px-3 font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                          Dia {row.invoiceDueDay || 10}
-                        </td>
-                        <td className="py-1.5 px-3 font-mono">
-                          {row.isIndeterminate ? (
-                            <span className="text-slate-400 font-bold">INDETERMINADO</span>
-                          ) : (
-                            formatDate(row.endDate || '')
-                          )}
-                        </td>
-                        <td className="py-1.5 px-3 font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap">
-                          {row.billingCycle || 'Mensal'}
-                        </td>
-                        <td className="py-1.5 px-3 font-mono font-bold text-slate-900 dark:text-white">
-                          {formatCurrency(row.monthlyValue || 0)}
-                        </td>
-                        <td className="py-1.5 px-3">{row.status}</td>
+              {/* Controls: Quantity Multiplier & Append vs Replace */}
+              {(hasQtyGreaterThanOne || existingContracts.length > 0) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {hasQtyGreaterThanOne && (
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={multiplyByQuantity}
+                        onChange={(e) => setMultiplyByQuantity(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                        <strong className="block">Multiplicar Valor × Quantidade (Qtd &gt; 1)</strong>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Marque apenas se a coluna Valor da planilha contiver o preço unitário em vez do total da linha.
+                        </span>
+                      </span>
+                    </label>
+                  )}
+
+                  {existingContracts.length > 0 && (
+                    <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2">
+                      <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        Modo de importação na base atual ({existingContracts.length} contratos cadastrados)
+                      </p>
+                      <div className="flex flex-col gap-1.5 text-xs">
+                        <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
+                          <input
+                            type="radio"
+                            name="importMode"
+                            value="append"
+                            checked={importMode === 'append'}
+                            onChange={() => setImportMode('append')}
+                            className="text-blue-600 focus:ring-blue-500"
+                          />
+                          <span>Adicionar à base existente (somar aos contratos atuais)</span>
+                        </label>
+                        {userRole === 'admin' && (
+                          <label className="flex items-center gap-2 cursor-pointer text-rose-700 dark:text-rose-300">
+                            <input
+                              type="radio"
+                              name="importMode"
+                              value="replace"
+                              checked={importMode === 'replace'}
+                              onChange={() => setImportMode('replace')}
+                              className="text-rose-600 focus:ring-rose-500"
+                            />
+                            <span>
+                              Substituir base atual ({existingContracts.length} → {reconciliation.totalRows} contratos desta planilha)
+                            </span>
+                          </label>
+                        )}
+                      </div>
+                      {importMode === 'append' && reconciliation.existingMatchCount > 0 && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                          Atenção: {reconciliation.existingMatchCount} linha(s) já existem na base atual. Se estiver reenviando a planilha completa para corrigir valores, selecione &quot;Substituir base atual&quot; para evitar duplicidade.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Preview Table */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    Prévia Linha a Linha ({effectiveContracts.length} linhas)
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    Confira os valores calculados antes de confirmar
+                  </span>
+                </div>
+
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto max-h-60 overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-800 sticky top-0 text-slate-600 dark:text-slate-300 font-semibold">
+                      <tr>
+                        <th className="py-2 px-2.5">Unidade</th>
+                        <th className="py-2 px-2.5">Fornecedor</th>
+                        <th className="py-2 px-2.5">Serviço</th>
+                        <th className="py-2 px-2.5">Categoria</th>
+                        <th className="py-2 px-2.5">Ciclo</th>
+                        <th className="py-2 px-2.5 text-center">Qtd</th>
+                        <th className="py-2 px-2.5 text-right">Valor Planilha</th>
+                        <th className="py-2 px-2.5 text-right">Equiv. Mensal</th>
+                        <th className="py-2 px-2.5 text-right">Anual ({selectedYear})</th>
+                        <th className="py-2 px-2.5">Vigência</th>
+                        <th className="py-2 px-2.5">Status</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {effectiveContracts.map((row, idx) => {
+                        const cycle = (row.billingCycle || 'Mensal') as BillingCycle;
+                        const val = Number(row.monthlyValue) || 0;
+                        const eqMonthly =
+                          row.status === 'Ativo'
+                            ? getContractMonthlyEquivalent({ monthlyValue: val, billingCycle: cycle })
+                            : 0;
+                        const eqAnnual =
+                          row.status === 'Ativo'
+                            ? getContractAnnualCost(
+                                {
+                                  ...(row as Contract),
+                                  monthlyValue: val,
+                                  billingCycle: cycle,
+                                  status: 'Ativo',
+                                  startDate: row.startDate || `${selectedYear}-01-01`,
+                                  endDate: row.endDate || 'INDETERMINADO',
+                                  isIndeterminate: row.isIndeterminate ?? true,
+                                },
+                                selectedYear
+                              )
+                            : 0;
+
+                        return (
+                          <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50">
+                            <td className="py-1.5 px-2.5 whitespace-nowrap">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {row.unit || 'Matriz Simon'}
+                              </span>
+                            </td>
+                            <td className="py-1.5 px-2.5 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                              {row.supplier}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-slate-600 dark:text-slate-300 truncate max-w-[190px]">
+                              {row.serviceDescription || '-'}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                              {row.category}
+                            </td>
+                            <td className="py-1.5 px-2.5 font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap">
+                              {cycle}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-center font-mono text-slate-600 dark:text-slate-300">
+                              {row.quantity || 1}
+                            </td>
+                            <td className="py-1.5 px-2.5 font-mono font-semibold text-slate-900 dark:text-white text-right whitespace-nowrap">
+                              {formatCurrency(val)}
+                            </td>
+                            <td className="py-1.5 px-2.5 font-mono text-blue-700 dark:text-blue-300 text-right whitespace-nowrap">
+                              {formatCurrency(eqMonthly)}
+                            </td>
+                            <td className="py-1.5 px-2.5 font-mono text-emerald-700 dark:text-emerald-300 text-right whitespace-nowrap">
+                              {formatCurrency(eqAnnual)}
+                            </td>
+                            <td className="py-1.5 px-2.5 font-mono text-[11px] whitespace-nowrap text-slate-500 dark:text-slate-400">
+                              {formatDate(row.startDate || '')} →{' '}
+                              {row.isIndeterminate ? 'INDET.' : formatDate(row.endDate || '')}
+                            </td>
+                            <td className="py-1.5 px-2.5 whitespace-nowrap">{row.status}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}
@@ -253,12 +568,20 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
           </button>
           <button
             type="button"
-            disabled={parsedData.length === 0 || loading}
+            disabled={effectiveContracts.length === 0 || loading}
             onClick={handleConfirmImport}
-            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm flex items-center gap-1.5 transition-colors"
+            className={`px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm flex items-center gap-1.5 transition-colors ${
+              importMode === 'replace' && userRole === 'admin'
+                ? 'bg-rose-600 hover:bg-rose-700'
+                : 'bg-emerald-600 hover:bg-emerald-700'
+            }`}
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>Confirmar Importação de {parsedData.length} Contratos</span>
+            <span>
+              {importMode === 'replace' && userRole === 'admin'
+                ? `Substituir Base e Importar ${effectiveContracts.length} Contratos`
+                : `Confirmar Importação de ${effectiveContracts.length} Contratos`}
+            </span>
           </button>
         </div>
       </div>
