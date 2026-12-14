@@ -25,24 +25,19 @@ import {
   getExpirationBadgeInfo, 
   MONTH_NAMES 
 } from '../../utils/formatters';
-import { ContractCategory } from '../../types';
+import { BillingCycle, ContractCategory } from '../../types';
 import {
+  BILLING_CYCLES,
   getContractAnnualCost,
   getContractCostInMonth,
   getContractCycleShortSuffix,
+  getContractMonthlyEquivalent,
   hasRealDataForYear,
 } from '../../utils/contractFinance';
 
 export const GeneralDashboard: React.FC = () => {
   const {
     contracts,
-    totalMonthly,
-    totalMonthlyMatrizSimon,
-    totalMonthlyFilialDicompel,
-    totalMonthlyCompartilhado,
-    totalAnnualMatrizSimon,
-    totalAnnualFilialDicompel,
-    totalAnnualCompartilhado,
     selectedYear,
     selectedUnit,
     setSelectedUnit,
@@ -52,23 +47,81 @@ export const GeneralDashboard: React.FC = () => {
 
   // Year comparison mode for monthly bar chart (disabled by default; only enabled when previous year has real data)
   const [compareWithPreviousYear, setCompareWithPreviousYear] = useState<boolean>(false);
+  const [selectedCycleFilter, setSelectedCycleFilter] = useState<'ALL' | BillingCycle>('ALL');
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
   const [hoveredMonth, setHoveredMonth] = useState<number | null>(null);
 
-  // Active contracts filtered by selectedUnit if not 'ALL'
+  // Contracts matching the active billing cycle filter (across all units)
+  const cycleScopedContracts = useMemo(() => {
+    if (selectedCycleFilter === 'ALL') return contracts;
+    return contracts.filter((c) => c.billingCycle === selectedCycleFilter);
+  }, [contracts, selectedCycleFilter]);
+
+  // Unit breakdown metrics honoring the active billing cycle filter
+  const unitCardMetrics = useMemo(() => {
+    const currentMonth = new Date().getMonth() + 1;
+    const calcForUnit = (unitName: 'Matriz Simon' | 'Filial Dicompel' | 'Compartilhado') => {
+      const list = cycleScopedContracts.filter(
+        (c) => c.status === 'Ativo' && c.unit === unitName
+      );
+      const monthly = list.reduce(
+        (acc, c) => acc + getContractCostInMonth(c, selectedYear, currentMonth),
+        0
+      );
+      const annual = list.reduce((acc, c) => acc + getContractAnnualCost(c, selectedYear), 0);
+      return { count: list.length, monthly, annual };
+    };
+
+    const simon = calcForUnit('Matriz Simon');
+    const dicompel = calcForUnit('Filial Dicompel');
+    const shared = calcForUnit('Compartilhado');
+    const allMonthly = simon.monthly + dicompel.monthly + shared.monthly;
+
+    return { simon, dicompel, shared, allMonthly };
+  }, [cycleScopedContracts, selectedYear]);
+
+  // Active contracts filtered by selectedUnit AND selectedCycleFilter
   const activeContracts = useMemo(() => {
-    return contracts.filter((c) => {
+    return cycleScopedContracts.filter((c) => {
       if (c.status !== 'Ativo') return false;
       if (selectedUnit !== 'ALL' && c.unit !== selectedUnit) return false;
       return true;
     });
-  }, [contracts, selectedUnit]);
+  }, [cycleScopedContracts, selectedUnit]);
 
-  // Contracts in selectedUnit scope
+  // Contracts in selectedUnit & selectedCycleFilter scope (all statuses)
   const unitScopedContracts = useMemo(() => {
-    if (selectedUnit === 'ALL') return contracts;
-    return contracts.filter((c) => c.unit === selectedUnit);
-  }, [contracts, selectedUnit]);
+    if (selectedUnit === 'ALL') return cycleScopedContracts;
+    return cycleScopedContracts.filter((c) => c.unit === selectedUnit);
+  }, [cycleScopedContracts, selectedUnit]);
+
+  // Cycle breakdown cards scoped by selectedUnit (so user always sees Mensal, Trimestral, Semestral, Anual, Pagamento Único)
+  const cycleSummaryCards = useMemo(() => {
+    const unitActive = contracts.filter(
+      (c) => c.status === 'Ativo' && (selectedUnit === 'ALL' || c.unit === selectedUnit)
+    );
+
+    return BILLING_CYCLES.map((cycle) => {
+      const matching = unitActive.filter((c) => c.billingCycle === cycle);
+      const rawTotal = matching.reduce((acc, c) => acc + (Number(c.monthlyValue) || 0), 0);
+      const monthlyEquivalent = matching.reduce(
+        (acc, c) => acc + getContractMonthlyEquivalent(c),
+        0
+      );
+      const annualProjected = matching.reduce(
+        (acc, c) => acc + getContractAnnualCost(c, selectedYear),
+        0
+      );
+
+      return {
+        cycle,
+        count: matching.length,
+        rawTotal,
+        monthlyEquivalent,
+        annualProjected,
+      };
+    });
+  }, [contracts, selectedUnit, selectedYear]);
 
   const scopedTotalMonthly = useMemo(() => {
     const currentMonth = new Date().getMonth() + 1;
@@ -83,18 +136,18 @@ export const GeneralDashboard: React.FC = () => {
   }, [activeContracts, selectedYear]);
 
   const scopedExpiringCount = useMemo(() => {
+    const activeIds = new Set(activeContracts.map((c) => c.id));
     return alerts.filter(
       (a) =>
-        (selectedUnit === 'ALL' || a.unit === selectedUnit) &&
+        activeIds.has(a.contractId) &&
         a.daysRemaining >= 0 &&
         a.daysRemaining <= 90
     ).length;
-  }, [alerts, selectedUnit]);
+  }, [alerts, activeContracts]);
 
   // Current month active invoices schedule sorted by due day
   const upcomingInvoices = useMemo(() => {
-    return contracts
-      .filter((c) => c.status === 'Ativo' && (selectedUnit === 'ALL' || c.unit === selectedUnit))
+    return activeContracts
       .map((c) => {
         const dueDay = c.invoiceDueDay || 10;
         const currentMonth = new Date().getMonth() + 1;
@@ -123,7 +176,9 @@ export const GeneralDashboard: React.FC = () => {
         };
       })
       .sort((a, b) => a.dueDay - b.dueDay);
-  }, [contracts, selectedUnit, selectedYear]);
+  }, [activeContracts, selectedYear]);
+
+  const isOneTimeOnlyView = selectedCycleFilter === 'Pagamento Único';
 
   // 1. Gastos por Categoria
   const categoryStats = useMemo(() => {
@@ -131,8 +186,10 @@ export const GeneralDashboard: React.FC = () => {
     const currentMonth = new Date().getMonth() + 1;
 
     activeContracts.forEach((c) => {
-      const val = getContractCostInMonth(c, selectedYear, currentMonth);
-      if (val > 0 || c.billingCycle !== 'Pagamento Único') {
+      const val = isOneTimeOnlyView
+        ? getContractAnnualCost(c, selectedYear)
+        : getContractCostInMonth(c, selectedYear, currentMonth);
+      if (val > 0 || (isOneTimeOnlyView ? Number(c.monthlyValue) > 0 : c.billingCycle !== 'Pagamento Único')) {
         map.set(c.category, (map.get(c.category) || 0) + val);
       }
     });
@@ -149,7 +206,7 @@ export const GeneralDashboard: React.FC = () => {
       .sort((a, b) => b.amount - a.amount);
 
     return { items, total };
-  }, [activeContracts, selectedYear]);
+  }, [activeContracts, selectedYear, isOneTimeOnlyView]);
 
   // Check if there is any real data in the previous year (never fabricate fake history)
   const hasPreviousYearData = useMemo(
@@ -202,7 +259,9 @@ export const GeneralDashboard: React.FC = () => {
     const currentMonth = new Date().getMonth() + 1;
 
     activeContracts.forEach((c) => {
-      const val = getContractCostInMonth(c, selectedYear, currentMonth);
+      const val = isOneTimeOnlyView
+        ? getContractAnnualCost(c, selectedYear)
+        : getContractCostInMonth(c, selectedYear, currentMonth);
       const existing = map.get(c.supplier) || { total: 0, count: 0, category: c.category };
       map.set(c.supplier, {
         total: existing.total + val,
@@ -220,7 +279,7 @@ export const GeneralDashboard: React.FC = () => {
       }))
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 6);
-  }, [activeContracts, selectedYear]);
+  }, [activeContracts, selectedYear, isOneTimeOnlyView]);
 
   // 5. Contratos por Status
   const statusStats = useMemo(() => {
@@ -359,16 +418,23 @@ export const GeneralDashboard: React.FC = () => {
                 Matriz Simon
               </span>
               <span className="text-[10px] font-semibold text-slate-400">
-                {contracts.filter(c => c.unit === 'Matriz Simon' && c.status === 'Ativo').length} contratos ativos
+                {unitCardMetrics.simon.count} contratos ativos
               </span>
             </div>
             <div className="text-xl font-bold font-mono text-slate-900 dark:text-white">
-              {formatCurrency(totalMonthlyMatrizSimon)}
+              {formatCurrency(unitCardMetrics.simon.monthly)}
               <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/mês</span>
             </div>
             <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-              <span>{totalMonthly > 0 ? ((totalMonthlyMatrizSimon / totalMonthly) * 100).toFixed(1) : 0}% do custo mensal</span>
-              <span className="font-mono text-slate-600 dark:text-slate-300">{formatCurrency(totalAnnualMatrizSimon)}/ano</span>
+              <span>
+                {unitCardMetrics.allMonthly > 0
+                  ? ((unitCardMetrics.simon.monthly / unitCardMetrics.allMonthly) * 100).toFixed(1)
+                  : 0}
+                % do custo mensal
+              </span>
+              <span className="font-mono text-slate-600 dark:text-slate-300">
+                {formatCurrency(unitCardMetrics.simon.annual)}/ano
+              </span>
             </div>
           </div>
 
@@ -387,16 +453,23 @@ export const GeneralDashboard: React.FC = () => {
                 Filial Dicompel
               </span>
               <span className="text-[10px] font-semibold text-slate-400">
-                {contracts.filter(c => c.unit === 'Filial Dicompel' && c.status === 'Ativo').length} contratos ativos
+                {unitCardMetrics.dicompel.count} contratos ativos
               </span>
             </div>
             <div className="text-xl font-bold font-mono text-slate-900 dark:text-white">
-              {formatCurrency(totalMonthlyFilialDicompel)}
+              {formatCurrency(unitCardMetrics.dicompel.monthly)}
               <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/mês</span>
             </div>
             <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-              <span>{totalMonthly > 0 ? ((totalMonthlyFilialDicompel / totalMonthly) * 100).toFixed(1) : 0}% do custo mensal</span>
-              <span className="font-mono text-slate-600 dark:text-slate-300">{formatCurrency(totalAnnualFilialDicompel)}/ano</span>
+              <span>
+                {unitCardMetrics.allMonthly > 0
+                  ? ((unitCardMetrics.dicompel.monthly / unitCardMetrics.allMonthly) * 100).toFixed(1)
+                  : 0}
+                % do custo mensal
+              </span>
+              <span className="font-mono text-slate-600 dark:text-slate-300">
+                {formatCurrency(unitCardMetrics.dicompel.annual)}/ano
+              </span>
             </div>
           </div>
 
@@ -415,17 +488,118 @@ export const GeneralDashboard: React.FC = () => {
                 Compartilhado (Corporativo)
               </span>
               <span className="text-[10px] font-semibold text-slate-400">
-                {contracts.filter(c => c.unit === 'Compartilhado' && c.status === 'Ativo').length} contratos
+                {unitCardMetrics.shared.count} contratos
               </span>
             </div>
             <div className="text-xl font-bold font-mono text-slate-900 dark:text-white">
-              {formatCurrency(totalMonthlyCompartilhado)}
+              {formatCurrency(unitCardMetrics.shared.monthly)}
               <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/mês</span>
             </div>
             <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
               <span>Licenças Microsoft e Hospedagem</span>
-              <span className="font-mono text-slate-600 dark:text-slate-300">{formatCurrency(totalAnnualCompartilhado)}/ano</span>
+              <span className="font-mono text-slate-600 dark:text-slate-300">
+                {formatCurrency(unitCardMetrics.shared.annual)}/ano
+              </span>
             </div>
+          </div>
+        </div>
+
+        {/* Filtro Rápido por Ciclo de Pagamento (Mensal, Trimestral, Semestral, Anual e Pagamento Único) */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
+                Filtrar por Ciclo de Pagamento:
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setSelectedCycleFilter('ALL')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all ${
+                  selectedCycleFilter === 'ALL'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Todos os Ciclos
+              </button>
+              {cycleSummaryCards.map((item) => {
+                const isSelected = selectedCycleFilter === item.cycle;
+                return (
+                  <button
+                    key={item.cycle}
+                    type="button"
+                    onClick={() =>
+                      setSelectedCycleFilter(isSelected ? 'ALL' : item.cycle)
+                    }
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
+                      isSelected
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span>
+                      {item.cycle === 'Pagamento Único' ? 'Pag. Único' : item.cycle}
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono ${
+                        isSelected ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'
+                      }`}
+                    >
+                      ({item.count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+            {cycleSummaryCards.map((item) => {
+              const isSelected = selectedCycleFilter === item.cycle;
+              const isOneTime = item.cycle === 'Pagamento Único';
+              const isMonthly = item.cycle === 'Mensal';
+              return (
+                <button
+                  key={item.cycle}
+                  type="button"
+                  onClick={() => setSelectedCycleFilter(isSelected ? 'ALL' : item.cycle)}
+                  className={`text-left p-3 rounded-xl border transition-all ${
+                    isSelected
+                      ? 'ring-2 ring-blue-500 bg-blue-50/50 dark:bg-blue-950/30 border-blue-400 dark:border-blue-700'
+                      : 'bg-slate-50/60 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/60 hover:border-blue-300 dark:hover:border-blue-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                    <span
+                      className={`font-bold ${
+                        isSelected
+                          ? 'text-blue-700 dark:text-blue-300'
+                          : 'text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {item.cycle === 'Pagamento Único' ? 'Pagamentos Únicos' : `Pag. ${item.cycle === 'Anual' ? 'Anuais' : item.cycle === 'Mensal' ? 'Mensais' : item.cycle === 'Trimestral' ? 'Trimestrais' : 'Semestrais'}`}
+                    </span>
+                    <span className="text-[10px] font-mono font-semibold text-slate-400">
+                      {item.count}
+                    </span>
+                  </div>
+                  <div className="text-sm font-bold font-mono text-slate-900 dark:text-white truncate">
+                    {formatCurrency(item.rawTotal)}
+                  </div>
+                  <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                    {isOneTime
+                      ? `${formatCurrency(item.annualProjected)} em ${selectedYear}`
+                      : isMonthly
+                      ? `${formatCurrency(item.annualProjected)}/ano`
+                      : `≈ ${formatCurrency(item.monthlyEquivalent)}/mês · ${formatCurrency(item.annualProjected)}/ano`}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -436,7 +610,7 @@ export const GeneralDashboard: React.FC = () => {
         <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Custo Mensal (Competência)
+              {isOneTimeOnlyView ? 'Impacto no Mês Atual' : 'Custo Mensal (Competência)'}
             </span>
             <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <DollarSign className="w-4 h-4" />
@@ -448,9 +622,12 @@ export const GeneralDashboard: React.FC = () => {
             </span>
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-            <span>{selectedUnit === 'ALL' ? 'Rateio por ciclo' : selectedUnit}</span>
+            <span>
+              {selectedUnit === 'ALL' ? 'Rateio por ciclo' : selectedUnit}
+              {selectedCycleFilter !== 'ALL' ? ` · ${selectedCycleFilter}` : ''}
+            </span>
             <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-0.5">
-              <ArrowUpRight className="w-3 h-3" /> Mensalizado
+              <ArrowUpRight className="w-3 h-3" /> {isOneTimeOnlyView ? 'Mês corrente' : 'Mensalizado'}
             </span>
           </div>
         </div>
@@ -459,7 +636,7 @@ export const GeneralDashboard: React.FC = () => {
         <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs relative overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Total Anual Projetado
+              {isOneTimeOnlyView ? 'Total em Pagamentos Únicos' : 'Total Anual Projetado'}
             </span>
             <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
               <TrendingUp className="w-4 h-4" />
@@ -472,7 +649,9 @@ export const GeneralDashboard: React.FC = () => {
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
             <span>Exercício {selectedYear}</span>
-            <span className="text-slate-600 dark:text-slate-300 font-medium">Conforme ciclos</span>
+            <span className="text-slate-600 dark:text-slate-300 font-medium">
+              {selectedCycleFilter === 'ALL' ? 'Conforme ciclos' : selectedCycleFilter}
+            </span>
           </div>
         </div>
 
@@ -539,7 +718,9 @@ export const GeneralDashboard: React.FC = () => {
                 1. Gastos por Categoria
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Participação percentual no custo recorrente mensal
+                {isOneTimeOnlyView
+                  ? `Participação percentual nos pagamentos únicos (${selectedYear})`
+                  : 'Participação percentual no custo recorrente mensal'}
               </p>
             </div>
             <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-300">
@@ -850,10 +1031,14 @@ export const GeneralDashboard: React.FC = () => {
                 4. Top Fornecedores
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Maiores despesas contratadas
+                {isOneTimeOnlyView
+                  ? `Maiores despesas pontuais (${selectedYear})`
+                  : 'Maiores despesas contratadas'}
               </p>
             </div>
-            <span className="text-xs text-slate-400">R$/Mês</span>
+            <span className="text-xs text-slate-400">
+              {isOneTimeOnlyView ? `R$/${selectedYear}` : 'R$/Mês'}
+            </span>
           </div>
 
           <div className="space-y-3">

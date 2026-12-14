@@ -71,8 +71,13 @@ export const ContractsList: React.FC = () => {
 
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
-  // Quick Action menu open state
-  const [openActionId, setOpenActionId] = useState<string | null>(null);
+  // Quick Action menu open state (with viewport coordinates to prevent table clipping)
+  const [openActionMenu, setOpenActionMenu] = useState<{
+    contract: Contract;
+    top: number;
+    right: number;
+    openUpward: boolean;
+  } | null>(null);
   const [sortBy, setSortBy] = useState<'annual_desc' | 'raw_desc' | 'supplier_asc' | 'recent'>('annual_desc');
 
   // Distinct suppliers for filter dropdown
@@ -196,7 +201,7 @@ export const ContractsList: React.FC = () => {
       serviceDescription: c.serviceDescription ? `${c.serviceDescription} (Cópia)` : '',
       supplier: c.supplier,
     });
-    setOpenActionId(null);
+    setOpenActionMenu(null);
   };
 
   // Handle delete (Admin only)
@@ -204,8 +209,30 @@ export const ContractsList: React.FC = () => {
     if (userRole !== 'admin') return;
     if (window.confirm(`Tem certeza que deseja excluir o contrato "${name}"? Esta ação é irreversível.`)) {
       await deleteContract(id);
-      setOpenActionId(null);
+      setOpenActionMenu(null);
     }
+  };
+
+  const handleOpenEdit = (c: Contract) => {
+    setEditingContract(c);
+    setIsContractModalOpen(true);
+    setOpenActionMenu(null);
+  };
+
+  const handleToggleActionMenu = (e: React.MouseEvent<HTMLButtonElement>, c: Contract) => {
+    if (openActionMenu?.contract.id === c.id) {
+      setOpenActionMenu(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < 220;
+    setOpenActionMenu({
+      contract: c,
+      top: openUpward ? rect.top - 6 : rect.bottom + 6,
+      right: Math.max(12, window.innerWidth - rect.right),
+      openUpward,
+    });
   };
 
   const currentMonth = new Date().getMonth() + 1;
@@ -487,16 +514,18 @@ export const ContractsList: React.FC = () => {
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-semibold select-none">
               <tr>
-                <th className="py-3 px-3 w-8 text-center">★</th>
-                <th className="py-3 px-4">Unidade / Nº Contrato</th>
-                <th className="py-3 px-4">Fornecedor / Serviço</th>
-                <th className="py-3 px-4">Categoria</th>
-                <th className="py-3 px-4">Fatura Mensal</th>
-                <th className="py-3 px-4">Início / Vigência</th>
-                <th className="py-3 px-4 text-right">Valor / Ciclo & Projeção</th>
-                <th className="py-3 px-3 text-center">Status</th>
-                <th className="py-3 px-3 text-center">Anexos</th>
-                <th className="py-3 px-3 text-center w-12">Ações</th>
+                <th className="py-3 px-2.5 w-8 text-center">★</th>
+                <th className="py-3 px-3">Unidade / Nº Contrato</th>
+                <th className="py-3 px-3">Fornecedor / Serviço</th>
+                <th className="py-3 px-3">Categoria</th>
+                <th className="py-3 px-3">Fatura Mensal</th>
+                <th className="py-3 px-3">Início / Vigência</th>
+                <th className="py-3 px-3 text-right">Valor / Ciclo & Projeção</th>
+                <th className="py-3 px-2.5 text-center">Status</th>
+                <th className="py-3 px-2.5 text-center">Anexos</th>
+                <th className="py-3 px-3 text-center sticky right-0 z-20 bg-slate-50 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700/80">
+                  Ações
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -548,7 +577,7 @@ export const ContractsList: React.FC = () => {
                       </td>
 
                       {/* Unidade & Nº do Contrato */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <span
                           className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded mb-1 ${
                             c.unit === 'Matriz Simon'
@@ -566,18 +595,23 @@ export const ContractsList: React.FC = () => {
                       </td>
 
                       {/* Fornecedor & Serviço */}
-                      <td className="py-3 px-4 min-w-[200px]">
+                      <td className="py-3 px-3 min-w-[165px] max-w-[240px]">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-slate-900 dark:text-white">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(c)}
+                            className="font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 text-left transition-colors truncate"
+                            title={canManageContracts ? 'Clique para editar este contrato' : 'Visualizar detalhes do contrato'}
+                          >
                             {c.supplier}
-                          </span>
+                          </button>
                           {c.isVariable && (
                             <button
                               onClick={() => {
                                 setVariableContract(c);
                                 setIsVariableModalOpen(true);
                               }}
-                              className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1 hover:bg-emerald-100 transition-colors"
+                              className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1 hover:bg-emerald-100 transition-colors shrink-0"
                               title="Clique para lançar valores variáveis mês a mês"
                             >
                               <TrendingUp className="w-3 h-3" />
@@ -591,7 +625,7 @@ export const ContractsList: React.FC = () => {
                       </td>
 
                       {/* Categoria */}
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <span className="text-slate-700 dark:text-slate-300 font-medium">
                           {c.category}
                         </span>
@@ -720,87 +754,30 @@ export const ContractsList: React.FC = () => {
                         </button>
                       </td>
 
-                      {/* Ações */}
-                      <td className="py-3 px-3 text-center relative whitespace-nowrap">
-                        <button
-                          onClick={() => setOpenActionId(openActionId === c.id ? null : c.id)}
-                          aria-label={`Menu de ações para contrato ${c.supplier}`}
-                          className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
-                        >
-                          <MoreVertical className="w-4 h-4" />
-                        </button>
+                      {/* Ações (sempre visível e fixado à direita) */}
+                      <td className="py-3 px-3 text-center whitespace-nowrap sticky right-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 border-l border-slate-100 dark:border-slate-800">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(c)}
+                            aria-label={canManageContracts ? `Editar contrato ${c.supplier}` : `Visualizar contrato ${c.supplier}`}
+                            title={canManageContracts ? 'Editar contrato' : 'Visualizar dados'}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-200/80 dark:border-blue-800/80 transition-colors"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>{canManageContracts ? 'Editar' : 'Ver'}</span>
+                          </button>
 
-                        {/* Action Dropdown */}
-                        {openActionId === c.id && (
-                          <div className="absolute right-3 top-10 w-48 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 py-1.5 z-40 text-left animate-in fade-in zoom-in-95">
-                            <button
-                              onClick={() => {
-                                setEditingContract(c);
-                                setIsContractModalOpen(true);
-                                setOpenActionId(null);
-                              }}
-                              className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
-                            >
-                              <Edit3 className="w-3.5 h-3.5 text-blue-600" />
-                              <span>{canManageContracts ? 'Editar Contrato' : 'Visualizar Dados'}</span>
-                            </button>
-
-                            {c.isVariable && (
-                              <button
-                                onClick={() => {
-                                  setVariableContract(c);
-                                  setIsVariableModalOpen(true);
-                                  setOpenActionId(null);
-                                }}
-                                className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
-                              >
-                                <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
-                                <span>Lançar Mês a Mês</span>
-                              </button>
-                            )}
-
-                            <button
-                              onClick={() => {
-                                setAttachmentsContract(c);
-                                setIsAttachmentsModalOpen(true);
-                                setOpenActionId(null);
-                              }}
-                              className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
-                            >
-                              <Paperclip className="w-3.5 h-3.5 text-purple-600" />
-                              <span>Documentos / Anexos</span>
-                            </button>
-
-                            {canManageContracts && (
-                              <button
-                                onClick={() => handleDuplicate(c)}
-                                className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
-                              >
-                                <Copy className="w-3.5 h-3.5 text-slate-500" />
-                                <span>Duplicar Registro</span>
-                              </button>
-                            )}
-
-                            {userRole === 'admin' && (
-                              <>
-                                <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
-
-                                <button
-                                  onClick={() =>
-                                    handleDelete(
-                                      c.id,
-                                      c.serviceDescription ? `${c.supplier} - ${c.serviceDescription}` : c.supplier
-                                    )
-                                  }
-                                  className="w-full px-3 py-1.5 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Excluir Contrato</span>
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleActionMenu(e, c)}
+                            aria-label={`Mais ações para contrato ${c.supplier}`}
+                            title="Mais opções"
+                            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -810,6 +787,94 @@ export const ContractsList: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Fixed Action Dropdown Menu (never clipped by table container) */}
+      {openActionMenu && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setOpenActionMenu(null)}
+          />
+          <div
+            style={{
+              top: openActionMenu.openUpward ? undefined : openActionMenu.top,
+              bottom: openActionMenu.openUpward ? window.innerHeight - openActionMenu.top : undefined,
+              right: openActionMenu.right,
+            }}
+            className="fixed w-52 bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700 py-1.5 z-50 text-left animate-in fade-in zoom-in-95"
+          >
+            <button
+              type="button"
+              onClick={() => handleOpenEdit(openActionMenu.contract)}
+              className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
+            >
+              <Edit3 className="w-3.5 h-3.5 text-blue-600" />
+              <span>{canManageContracts ? 'Editar Contrato' : 'Visualizar Dados'}</span>
+            </button>
+
+            {openActionMenu.contract.isVariable && (
+              <button
+                type="button"
+                onClick={() => {
+                  setVariableContract(openActionMenu.contract);
+                  setIsVariableModalOpen(true);
+                  setOpenActionMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
+              >
+                <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Lançar Mês a Mês</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setAttachmentsContract(openActionMenu.contract);
+                setIsAttachmentsModalOpen(true);
+                setOpenActionMenu(null);
+              }}
+              className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
+            >
+              <Paperclip className="w-3.5 h-3.5 text-purple-600" />
+              <span>Documentos / Anexos</span>
+            </button>
+
+            {canManageContracts && (
+              <button
+                type="button"
+                onClick={() => handleDuplicate(openActionMenu.contract)}
+                className="w-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2"
+              >
+                <Copy className="w-3.5 h-3.5 text-slate-500" />
+                <span>Duplicar Registro</span>
+              </button>
+            )}
+
+            {userRole === 'admin' && (
+              <>
+                <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleDelete(
+                      openActionMenu.contract.id,
+                      openActionMenu.contract.serviceDescription
+                        ? `${openActionMenu.contract.supplier} - ${openActionMenu.contract.serviceDescription}`
+                        : openActionMenu.contract.supplier
+                    )
+                  }
+                  className="w-full px-3 py-1.5 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Excluir Contrato</span>
+                </button>
+              </>
+            )}
+          </div>
+        </>
+      )}
 
       {/* Modals */}
       <ContractModal
