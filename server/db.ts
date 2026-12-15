@@ -99,37 +99,61 @@ class SqlDatabase {
   private useAzureSql = false;
   private initialized = false;
 
+  private initLocalSqlite(): void {
+    this.useAzureSql = false;
+    const dataDir = path.resolve(process.cwd(), 'data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    const dbPath = path.join(dataDir, 'contratos.db');
+    this.sqlite = new DatabaseSync(dbPath);
+    this.sqlite.exec('PRAGMA foreign_keys = ON;');
+    this.sqlite.exec('PRAGMA journal_mode = WAL;');
+    this.initSqliteSchema();
+  }
+
   async init(): Promise<void> {
     if (this.initialized) return;
 
     if (isAzureSqlConfigured()) {
-      this.useAzureSql = true;
-      const connStr = process.env.AZURE_SQL_CONNECTION_STRING?.trim();
-      if (connStr) {
-        this.mssqlPool = await new sql.ConnectionPool(connStr).connect();
-      } else {
-        this.mssqlPool = await new sql.ConnectionPool({
-          server: process.env.AZURE_SQL_SERVER!.trim(),
-          database: process.env.AZURE_SQL_DATABASE!.trim(),
-          user: process.env.AZURE_SQL_USER!.trim(),
-          password: process.env.AZURE_SQL_PASSWORD!.trim(),
-          port: Number(process.env.AZURE_SQL_PORT || 1433),
-          options: {
-            encrypt: process.env.AZURE_SQL_ENCRYPT !== 'false',
-            trustServerCertificate: process.env.AZURE_SQL_TRUST_CERT === 'true',
-          },
-        }).connect();
+      try {
+        this.useAzureSql = true;
+        const connStr = process.env.AZURE_SQL_CONNECTION_STRING?.trim();
+        if (connStr) {
+          this.mssqlPool = await new sql.ConnectionPool(connStr).connect();
+        } else {
+          this.mssqlPool = await new sql.ConnectionPool({
+            server: process.env.AZURE_SQL_SERVER!.trim(),
+            database: process.env.AZURE_SQL_DATABASE!.trim(),
+            user: process.env.AZURE_SQL_USER!.trim(),
+            password: process.env.AZURE_SQL_PASSWORD!.trim(),
+            port: Number(process.env.AZURE_SQL_PORT || 1433),
+            options: {
+              encrypt: process.env.AZURE_SQL_ENCRYPT !== 'false',
+              trustServerCertificate: process.env.AZURE_SQL_TRUST_CERT === 'true',
+            },
+          }).connect();
+        }
+        await this.initAzureSqlSchema();
+      } catch (err) {
+        const allowFallback =
+          process.env.NODE_ENV !== 'production' ||
+          process.env.AZURE_SQL_FALLBACK_TO_SQLITE === 'true';
+        if (!allowFallback) {
+          throw err;
+        }
+        const message = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[db] Falha ao conectar ao Azure SQL em modo ${process.env.NODE_ENV || 'development'} (${message}). Usando SQLite local (./data/contratos.db).`
+        );
+        try {
+          await this.mssqlPool?.close();
+        } catch {
+          // ignore cleanup failure
+        }
+        this.mssqlPool = null;
+        this.initLocalSqlite();
       }
-      await this.initAzureSqlSchema();
     } else {
-      this.useAzureSql = false;
-      const dataDir = path.resolve(process.cwd(), 'data');
-      fs.mkdirSync(dataDir, { recursive: true });
-      const dbPath = path.join(dataDir, 'contratos.db');
-      this.sqlite = new DatabaseSync(dbPath);
-      this.sqlite.exec('PRAGMA foreign_keys = ON;');
-      this.sqlite.exec('PRAGMA journal_mode = WAL;');
-      this.initSqliteSchema();
+      this.initLocalSqlite();
     }
 
     await this.seedDefaultCategories();
@@ -1112,6 +1136,24 @@ class SqlDatabase {
       this.sqlite!
         .prepare('DELETE FROM contract_attachments WHERE id = ? AND contract_id = ?')
         .run(attachmentId, contractId);
+    }
+  }
+
+  async clearContractsByUnits(
+    units: Array<'Matriz Simon' | 'Filial Dicompel' | 'Compartilhado'>
+  ): Promise<void> {
+    if (units.length === 0) return;
+    if (this.useAzureSql) {
+      const request = this.mssqlPool!.request();
+      const paramNames = units.map((u, idx) => {
+        const key = `unit${idx}`;
+        request.input(key, sql.NVarChar(60), u);
+        return `@${key}`;
+      });
+      await request.query(`DELETE FROM dbo.contracts WHERE unit IN (${paramNames.join(', ')})`);
+    } else {
+      const placeholders = units.map(() => '?').join(', ');
+      this.sqlite!.prepare(`DELETE FROM contracts WHERE unit IN (${placeholders})`).run(...units);
     }
   }
 

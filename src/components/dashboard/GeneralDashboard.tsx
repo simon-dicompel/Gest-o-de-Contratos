@@ -151,11 +151,9 @@ export const GeneralDashboard: React.FC = () => {
       .map((c) => {
         const dueDay = c.invoiceDueDay || 10;
         const currentMonth = new Date().getMonth() + 1;
-        let val = Number(c.monthlyValue) || 0;
-        if (c.isVariable && c.variableExpenses) {
-          const exp = c.variableExpenses.find((e) => e.month === currentMonth && e.year === selectedYear);
-          if (exp) val = exp.value;
-        }
+        const val = c.isVariable
+          ? getContractCostInMonth(c, selectedYear, currentMonth)
+          : Number(c.monthlyValue) || 0;
 
         const today = new Date();
         const currentDay = today.getDate();

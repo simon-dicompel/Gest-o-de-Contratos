@@ -48,7 +48,7 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [parseWarnings, setParseWarnings] = useState<string[]>([]);
   const [multiplyByQuantity, setMultiplyByQuantity] = useState(false);
-  const [importMode, setImportMode] = useState<'append' | 'replace'>('append');
+  const [importMode, setImportMode] = useState<'none' | 'units' | 'all'>('none');
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -79,6 +79,41 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
       };
     });
   }, [parsedData, multiplyByQuantity]);
+
+  const unitScopeInfo = useMemo(() => {
+    const importedUnitCounts = new Map<string, number>();
+    for (const row of effectiveContracts) {
+      const u = row.unit || 'Matriz Simon';
+      importedUnitCounts.set(u, (importedUnitCounts.get(u) || 0) + 1);
+    }
+    const importedUnits = Array.from(importedUnitCounts.keys());
+
+    const existingInImportedUnitsCount = existingContracts.filter((c) =>
+      importedUnits.includes(c.unit || 'Matriz Simon')
+    ).length;
+
+    const otherUnitsCounts = new Map<string, number>();
+    for (const c of existingContracts) {
+      const u = c.unit || 'Matriz Simon';
+      if (!importedUnits.includes(u)) {
+        otherUnitsCounts.set(u, (otherUnitsCounts.get(u) || 0) + 1);
+      }
+    }
+
+    const otherExistingUnitsSummary = Array.from(otherUnitsCounts.entries()).map(
+      ([u, count]) => `${u} (${count})`
+    );
+    const importedUnitsSummary = Array.from(importedUnitCounts.entries()).map(
+      ([u, count]) => `${u} (${count})`
+    );
+
+    return {
+      importedUnits,
+      importedUnitsSummary,
+      existingInImportedUnitsCount,
+      otherExistingUnitsSummary,
+    };
+  }, [effectiveContracts, existingContracts]);
 
   const reconciliation = useMemo(() => {
     const activeRows = effectiveContracts.filter((c) => (c.status || 'Ativo') === 'Ativo');
@@ -164,7 +199,7 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
       setParseErrors(result.errors);
       setParseWarnings(result.warnings);
       setMultiplyByQuantity(result.unitPriceDetected);
-      setImportMode('append');
+      setImportMode('none');
     } catch (err: unknown) {
       setParseErrors([err instanceof Error ? err.message : 'Erro ao processar planilha']);
       setParsedData([]);
@@ -188,12 +223,15 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
     setLoading(true);
     try {
-      const replaceExisting = importMode === 'replace' && userRole === 'admin';
-      const res = await importContractsList(effectiveContracts, { replaceExisting });
+      const replaceScope: 'none' | 'units' | 'all' =
+        userRole === 'admin' ? importMode : 'none';
+      const res = await importContractsList(effectiveContracts, { replaceScope });
       setSuccessMessage(
-        replaceExisting
-          ? `Base substituída com sucesso! ${res.added} contratos importados.`
-          : `Importação concluída com sucesso! ${res.added} novos contratos adicionados.`
+        replaceScope === 'all'
+          ? `Base completa substituída com sucesso! ${res.added} contratos importados.`
+          : replaceScope === 'units'
+          ? `Unidades (${unitScopeInfo.importedUnits.join(', ')}) atualizadas com sucesso! ${res.added} contratos importados.`
+          : `Importação concluída com sucesso! ${res.added} novos contratos adicionados à base atual.`
       );
       setTimeout(() => {
         onClose();
@@ -377,6 +415,12 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
                 {reconciliation.cycleBreakdown.length > 0 && (
                   <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+                    {unitScopeInfo.importedUnitsSummary.length > 0 && (
+                      <p>
+                        <span className="font-semibold">Unidades na planilha:</span>{' '}
+                        {unitScopeInfo.importedUnitsSummary.join(' • ')}
+                      </p>
+                    )}
                     <p>
                       <span className="font-semibold">Composição dos ativos por ciclo:</span>{' '}
                       {reconciliation.cycleBreakdown
@@ -420,37 +464,74 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
                       <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
                         Modo de importação na base atual ({existingContracts.length} contratos cadastrados)
                       </p>
-                      <div className="flex flex-col gap-1.5 text-xs">
-                        <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
+                      <div className="flex flex-col gap-2 text-xs">
+                        <label className="flex items-start gap-2 cursor-pointer text-slate-700 dark:text-slate-300">
                           <input
                             type="radio"
                             name="importMode"
-                            value="append"
-                            checked={importMode === 'append'}
-                            onChange={() => setImportMode('append')}
-                            className="text-blue-600 focus:ring-blue-500"
+                            value="none"
+                            checked={importMode === 'none'}
+                            onChange={() => setImportMode('none')}
+                            className="mt-0.5 text-blue-600 focus:ring-blue-500"
                           />
-                          <span>Adicionar à base existente (somar aos contratos atuais)</span>
+                          <span>
+                            <strong className="block">Adicionar à base atual (padrão)</strong>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Mantém todos os {existingContracts.length} contratos cadastrados e soma esta planilha.
+                            </span>
+                          </span>
                         </label>
+
                         {userRole === 'admin' && (
-                          <label className="flex items-center gap-2 cursor-pointer text-rose-700 dark:text-rose-300">
+                          <label className="flex items-start gap-2 cursor-pointer text-amber-700 dark:text-amber-300">
                             <input
                               type="radio"
                               name="importMode"
-                              value="replace"
-                              checked={importMode === 'replace'}
-                              onChange={() => setImportMode('replace')}
-                              className="text-rose-600 focus:ring-rose-500"
+                              value="units"
+                              checked={importMode === 'units'}
+                              onChange={() => setImportMode('units')}
+                              className="mt-0.5 text-amber-600 focus:ring-amber-500"
                             />
                             <span>
-                              Substituir base atual ({existingContracts.length} → {reconciliation.totalRows} contratos desta planilha)
+                              <strong className="block">
+                                Substituir apenas {unitScopeInfo.importedUnits.join(', ')} ({unitScopeInfo.existingInImportedUnitsCount} → {reconciliation.totalRows} contratos)
+                              </strong>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                                {unitScopeInfo.otherExistingUnitsSummary.length > 0
+                                  ? `Preserva intactos os contratos de: ${unitScopeInfo.otherExistingUnitsSummary.join(', ')}.`
+                                  : 'Atualiza somente os registros das unidades presentes nesta planilha.'}
+                              </span>
+                            </span>
+                          </label>
+                        )}
+
+                        {userRole === 'admin' && (
+                          <label className="flex items-start gap-2 cursor-pointer text-rose-700 dark:text-rose-300">
+                            <input
+                              type="radio"
+                              name="importMode"
+                              value="all"
+                              checked={importMode === 'all'}
+                              onChange={() => setImportMode('all')}
+                              className="mt-0.5 text-rose-600 focus:ring-rose-500"
+                            />
+                            <span>
+                              <strong className="block">
+                                Substituir TODA a base ({existingContracts.length} → {reconciliation.totalRows} contratos)
+                              </strong>
+                              {unitScopeInfo.otherExistingUnitsSummary.length > 0 && (
+                                <span className="text-[11px] text-rose-600 dark:text-rose-400 block">
+                                  Atenção: também removerá os dados de {unitScopeInfo.otherExistingUnitsSummary.join(', ')}.
+                                </span>
+                              )}
                             </span>
                           </label>
                         )}
                       </div>
-                      {importMode === 'append' && reconciliation.existingMatchCount > 0 && (
+
+                      {importMode === 'none' && reconciliation.existingMatchCount > 0 && (
                         <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                          Atenção: {reconciliation.existingMatchCount} linha(s) já existem na base atual. Se estiver reenviando a planilha completa para corrigir valores, selecione &quot;Substituir base atual&quot; para evitar duplicidade.
+                          Atenção: {reconciliation.existingMatchCount} linha(s) já existem na base. Se estiver reenviando a planilha de {unitScopeInfo.importedUnits.join(', ')} para atualizar valores, escolha &quot;Substituir apenas {unitScopeInfo.importedUnits.join(', ')}&quot; para evitar duplicidade sem apagar outras unidades.
                         </p>
                       )}
                     </div>
@@ -571,16 +652,20 @@ export const ImportExcelModal: React.FC<Props> = ({ isOpen, onClose }) => {
             disabled={effectiveContracts.length === 0 || loading}
             onClick={handleConfirmImport}
             className={`px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm flex items-center gap-1.5 transition-colors ${
-              importMode === 'replace' && userRole === 'admin'
+              importMode === 'all' && userRole === 'admin'
                 ? 'bg-rose-600 hover:bg-rose-700'
+                : importMode === 'units' && userRole === 'admin'
+                ? 'bg-amber-600 hover:bg-amber-700'
                 : 'bg-emerald-600 hover:bg-emerald-700'
             }`}
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>
-              {importMode === 'replace' && userRole === 'admin'
-                ? `Substituir Base e Importar ${effectiveContracts.length} Contratos`
-                : `Confirmar Importação de ${effectiveContracts.length} Contratos`}
+              {importMode === 'all' && userRole === 'admin'
+                ? `Substituir Toda a Base e Importar ${effectiveContracts.length} Contratos`
+                : importMode === 'units' && userRole === 'admin'
+                ? `Atualizar ${unitScopeInfo.importedUnits.join(', ')} (${effectiveContracts.length} Contratos)`
+                : `Adicionar ${effectiveContracts.length} Contratos à Base`}
             </span>
           </button>
         </div>

@@ -5,8 +5,10 @@ import express from 'express';
 import { db } from './server/db.ts';
 import type { ContractRecord, AttachmentRecord, MonthlyExpenseRecord, AuditLogRecord } from './server/db.ts';
 import {
+  clearSessionCookie,
   createAuthMiddleware,
   createSessionToken,
+  setSessionCookie,
   verifyPassword,
 } from './server/auth.ts';
 import type { AuthenticatedRequest, UserRole } from './server/auth.ts';
@@ -176,6 +178,7 @@ async function startServer() {
         role: createdAdmin.role,
       };
       const token = createSessionToken(authUser);
+      setSessionCookie(req, res, token);
 
       await db.addAuditLog({
         id: `log-${Date.now()}-${crypto.randomUUID().slice(0, 5)}`,
@@ -217,12 +220,18 @@ async function startServer() {
         role: user.role,
       };
       const token = createSessionToken(authUser);
+      setSessionCookie(req, res, token);
 
       res.json({ token, user: authUser });
     } catch (err) {
       console.error('Erro no login:', err);
       res.status(500).json({ error: 'Erro ao realizar login.' });
     }
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    clearSessionCookie(req, res);
+    res.json({ ok: true });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -513,10 +522,24 @@ async function startServer() {
             ? body.billingCycle
             : 'Mensal';
       }
+
+      const incomingExpenses = Array.isArray(body.variableExpenses)
+        ? body.variableExpenses.map((e) => ({
+            month: Math.min(12, Math.max(1, Number(e.month) || 1)),
+            year: Number(e.year) || new Date().getFullYear(),
+            value: Number(e.value) || 0,
+            note: e.note ? String(e.note).slice(0, 500) : undefined,
+          }))
+        : null;
+
       const updated = await db.updateContract(id, body);
       if (!updated) {
         res.status(404).json({ error: 'Contrato não encontrado.' });
         return;
+      }
+
+      if (incomingExpenses !== null) {
+        await db.replaceVariableExpenses(id, incomingExpenses);
       }
 
       const contractTitle = updated.serviceDescription
@@ -529,7 +552,9 @@ async function startServer() {
         updated.id,
         contractTitle
       );
-      res.json({ contract: updated });
+      res.json({
+        contract: incomingExpenses !== null ? { ...updated, variableExpenses: incomingExpenses } : updated,
+      });
     } catch (err) {
       console.error('Erro ao atualizar contrato:', err);
       res.status(500).json({ error: 'Erro ao atualizar contrato.' });
@@ -584,9 +609,17 @@ async function startServer() {
         const currentExp = sanitizedExpenses.find(
           (e) => e.month === currentMonth && e.year === selectedYear
         );
+        const latestExp = [...sanitizedExpenses].sort(
+          (a, b) => b.year * 12 + b.month - (a.year * 12 + a.month)
+        )[0];
+
         const updated = await db.updateContract(id, {
           isVariable: true,
-          monthlyValue: currentExp ? currentExp.value : target.monthlyValue,
+          monthlyValue: currentExp
+            ? currentExp.value
+            : latestExp
+            ? latestExp.value
+            : target.monthlyValue,
         });
 
         await createAuditEntry(
@@ -703,13 +736,22 @@ async function startServer() {
 
   app.post('/api/contracts/import', requireAuth, requireOperatorOrAdmin, async (req: AuthenticatedRequest, res) => {
     try {
-      const body = req.body as { contracts?: Partial<ContractRecord>[]; replaceExisting?: boolean };
+      const body = req.body as {
+        contracts?: Partial<ContractRecord>[];
+        replaceExisting?: boolean;
+        replaceScope?: 'none' | 'units' | 'all';
+      };
       const list = Array.isArray(body.contracts) ? body.contracts : [];
-      const replaceExisting = Boolean(body.replaceExisting);
+      const replaceScope: 'none' | 'units' | 'all' =
+        body.replaceScope === 'units' || body.replaceScope === 'all'
+          ? body.replaceScope
+          : body.replaceExisting
+          ? 'all'
+          : 'none';
 
-      if (replaceExisting && req.authUser?.role !== 'admin') {
+      if (replaceScope !== 'none' && req.authUser?.role !== 'admin') {
         res.status(403).json({
-          error: 'Apenas administradores podem substituir toda a base ao importar uma planilha.',
+          error: 'Apenas administradores podem substituir contratos existentes ao importar uma planilha.',
         });
         return;
       }
@@ -719,8 +761,18 @@ async function startServer() {
         return;
       }
 
-      if (replaceExisting) {
+      const normalizedUnits = Array.from(
+        new Set(
+          list.map((nc) =>
+            nc.unit === 'Filial Dicompel' || nc.unit === 'Compartilhado' ? nc.unit : 'Matriz Simon'
+          )
+        )
+      ) as Array<'Matriz Simon' | 'Filial Dicompel' | 'Compartilhado'>;
+
+      if (replaceScope === 'all') {
         await db.clearContractsOnly();
+      } else if (replaceScope === 'units') {
+        await db.clearContractsByUnits(normalizedUnits);
       }
 
       const createdList: ContractRecord[] = [];
@@ -768,11 +820,18 @@ async function startServer() {
       await createAuditEntry(
         req,
         'IMPORT',
-        replaceExisting
-          ? `Base de contratos substituída via planilha Excel: ${createdList.length} contratos ativos importados`
+        replaceScope === 'all'
+          ? `Base completa substituída via planilha Excel: ${createdList.length} contratos importados`
+          : replaceScope === 'units'
+          ? `Contratos das unidades (${normalizedUnits.join(', ')}) substituídos via planilha: ${createdList.length} contratos importados`
           : `Importação em massa via planilha realizada: ${createdList.length} contratos adicionados`
       );
-      res.status(201).json({ added: createdList.length, replaced: replaceExisting, contracts: createdList });
+      res.status(201).json({
+        added: createdList.length,
+        replaced: replaceScope !== 'none',
+        replaceScope,
+        contracts: createdList,
+      });
     } catch (err) {
       console.error('Erro ao importar contratos:', err);
       res.status(500).json({ error: 'Erro ao importar contratos.' });
@@ -893,7 +952,10 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(process.env.DISABLE_HMR === 'true' ? { hmr: false } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -909,7 +971,8 @@ async function startServer() {
     });
   }
 
-  const PORT = Number(process.env.PORT || 3000);
+  const PORT =
+    process.env.NODE_ENV === 'production' ? Number(process.env.PORT || 3000) : 3000;
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
   });

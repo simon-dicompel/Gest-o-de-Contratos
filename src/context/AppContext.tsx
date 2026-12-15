@@ -83,7 +83,7 @@ interface AppContextType {
   removeAttachment: (contractId: string, attachmentId: string) => Promise<void>;
   importContractsList: (
     newContracts: Partial<Contract>[],
-    options?: { replaceExisting?: boolean }
+    options?: { replaceExisting?: boolean; replaceScope?: 'none' | 'units' | 'all' }
   ) => Promise<{ added: number }>;
   addCategory: (name: string) => Promise<{ success: boolean; category?: string; error?: string }>;
   removeCategory: (name: string) => Promise<void>;
@@ -162,6 +162,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, [theme]);
 
   const logout = useCallback(() => {
+    fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    }).catch(() => {});
     setAuthToken(null);
     setAuthUser(null);
     setContracts([]);
@@ -172,32 +177,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      logout();
+      setAuthToken(null);
+      setAuthUser(null);
+      setContracts([]);
+      setAuditLogs([]);
+      setCategories([...DEFAULT_CATEGORIES]);
+      setActiveTabState('dashboard');
     });
     return () => setUnauthorizedHandler(null);
-  }, [logout]);
-
-  // Check initial auth setup status on mount
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const status = await apiRequest<{ needsSetup: boolean; defaultAdminEmail: string }>(
-          '/api/auth/status'
-        );
-        if (active) {
-          setNeedsSetup(status.needsSetup);
-          setDefaultAdminEmail(status.defaultAdminEmail || 'admin@dicompel.com.br');
-        }
-      } catch (err) {
-        console.error('Erro ao verificar status inicial:', err);
-      } finally {
-        if (active) setAuthLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
   }, []);
 
   const loadProtectedData = useCallback(async (role: UserRole) => {
@@ -219,6 +206,40 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setAuditLogs([]);
     }
   }, []);
+
+  // Check initial auth setup status and restore active cookie session on mount / F5 refresh
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const status = await apiRequest<{ needsSetup: boolean; defaultAdminEmail: string }>(
+          '/api/auth/status'
+        );
+        if (!active) return;
+        setNeedsSetup(status.needsSetup);
+        setDefaultAdminEmail(status.defaultAdminEmail || 'admin@dicompel.com.br');
+
+        if (!status.needsSetup) {
+          try {
+            const meRes = await apiRequest<{ user: AuthUser }>('/api/auth/me');
+            if (active && meRes.user) {
+              setAuthUser(meRes.user);
+              await loadProtectedData(meRes.user.role);
+            }
+          } catch {
+            // No active session cookie yet: stay on Login screen cleanly
+          }
+        }
+      } catch (err) {
+        console.error('Erro ao verificar status inicial:', err);
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadProtectedData]);
 
   const refreshData = useCallback(async () => {
     if (!authUser) return;
@@ -338,13 +359,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const importContractsList = async (
     newContracts: Partial<Contract>[],
-    options?: { replaceExisting?: boolean }
+    options?: { replaceExisting?: boolean; replaceScope?: 'none' | 'units' | 'all' }
   ) => {
     const res = await apiRequest<{ added: number }>('/api/contracts/import', {
       method: 'POST',
       body: JSON.stringify({
         contracts: newContracts,
         replaceExisting: Boolean(options?.replaceExisting),
+        replaceScope: options?.replaceScope,
       }),
     });
     await refreshData();

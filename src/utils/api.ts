@@ -21,16 +21,18 @@ export async function apiRequest<T>(
   if (!headers.has('Content-Type') && options.body) {
     headers.set('Content-Type', 'application/json');
   }
+  headers.set('X-Requested-With', 'XMLHttpRequest');
   if (inMemoryToken) {
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
 
   const response = await fetch(path, {
     ...options,
+    credentials: 'same-origin',
     headers,
   });
 
-  if (response.status === 401 && inMemoryToken && !path.startsWith('/api/auth/login')) {
+  if (response.status === 401 && !path.startsWith('/api/auth/')) {
     setAuthToken(null);
     unauthorizedHandler?.();
   }

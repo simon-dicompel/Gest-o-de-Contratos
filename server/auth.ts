@@ -27,7 +27,8 @@ const SESSION_SECRET =
     ? process.env.SESSION_SECRET.trim()
     : crypto.randomBytes(32).toString('hex');
 
-const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+export const SESSION_COOKIE_NAME = 'opex_session';
+export const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -102,17 +103,111 @@ export function verifySessionToken(token: string): TokenPayload | null {
   }
 }
 
+function parseCookieHeader(cookieHeader?: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!cookieHeader) return result;
+
+  const pairs = cookieHeader.split(';');
+  for (const pair of pairs) {
+    const idx = pair.indexOf('=');
+    if (idx <= 0) continue;
+    const key = pair.slice(0, idx).trim();
+    const rawVal = pair.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      result[key] = decodeURIComponent(rawVal);
+    } catch {
+      result[key] = rawVal;
+    }
+  }
+  return result;
+}
+
+function isSameOriginMutationAllowed(req: Request): boolean {
+  if (req.headers['x-requested-with'] === 'XMLHttpRequest') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (origin && expectedHost) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      return originHost === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function isHttpsRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return forwardedProto === 'https';
+}
+
+export function setSessionCookie(req: Request, res: Response, token: string): void {
+  const isHttps = isHttpsRequest(req);
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: isHttps ? 'none' : 'lax',
+    partitioned: isHttps,
+    path: '/',
+    maxAge: TOKEN_TTL_MS,
+  });
+}
+
+export function clearSessionCookie(req: Request, res: Response): void {
+  const isHttps = isHttpsRequest(req);
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: isHttps ? 'none' : 'lax',
+    partitioned: isHttps,
+    path: '/',
+  });
+}
+
 export function createAuthMiddleware(
   findActiveUserById: (id: string) => Promise<AuthUser | null>
 ) {
   const requireAuth = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) {
+    let token = '';
+    let usingCookieAuth = false;
+
+    if (header && header.startsWith('Bearer ')) {
+      token = header.slice('Bearer '.length).trim();
+    } else {
+      const cookies = parseCookieHeader(req.headers.cookie);
+      if (cookies[SESSION_COOKIE_NAME]) {
+        token = cookies[SESSION_COOKIE_NAME];
+        usingCookieAuth = true;
+      }
+    }
+
+    if (!token) {
       res.status(401).json({ error: 'Sessão não autenticada. Faça login para continuar.' });
       return;
     }
 
-    const token = header.slice('Bearer '.length).trim();
+    const method = req.method.toUpperCase();
+    if (
+      usingCookieAuth &&
+      (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') &&
+      !isSameOriginMutationAllowed(req)
+    ) {
+      res.status(403).json({ error: 'Validação de origem da sessão recusada.' });
+      return;
+    }
+
     const payload = verifySessionToken(token);
     if (!payload) {
       res.status(401).json({ error: 'Sessão expirada ou inválida. Faça login novamente.' });

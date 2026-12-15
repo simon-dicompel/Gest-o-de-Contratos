@@ -1,4 +1,4 @@
-import { BillingCycle, Contract } from '../types';
+import { BillingCycle, Contract, MonthlyExpense } from '../types';
 
 export const BILLING_CYCLES: BillingCycle[] = [
   'Mensal',
@@ -145,10 +145,57 @@ export function getBillingCycleLabel(cycle?: BillingCycle | string): string {
 }
 
 /**
+ * Resolves a variable contract's cost in (year, month):
+ * 1) Exact entry for (year, month) if recorded.
+ * 2) Latest recorded variable entry prior to (year, month) (carry-forward).
+ * 3) null when no variable entry exists at or before (year, month).
+ */
+export function getVariableContractValueInMonth(
+  contract: Pick<Contract, 'isVariable' | 'variableExpenses'>,
+  year: number,
+  month: number
+): number | null {
+  if (!contract.isVariable || !contract.variableExpenses || contract.variableExpenses.length === 0) {
+    return null;
+  }
+
+  const exact = contract.variableExpenses.find((e) => e.year === year && e.month === month);
+  if (exact) {
+    return Number(exact.value) || 0;
+  }
+
+  const targetYm = year * 12 + month;
+  let latestPrior: MonthlyExpense | null = null;
+  let latestPriorYm = -1;
+
+  for (const exp of contract.variableExpenses) {
+    const ym = exp.year * 12 + exp.month;
+    if (ym <= targetYm && ym > latestPriorYm) {
+      latestPriorYm = ym;
+      latestPrior = exp;
+    }
+  }
+
+  return latestPrior ? Number(latestPrior.value) || 0 : null;
+}
+
+/**
  * Returns the recurring monthly equivalent of a contract based on its billingCycle.
+ * For variable contracts with recorded months, returns the latest informed monthly value.
  * Note: 'Pagamento Único' has 0 recurring monthly cost (it only impacts its purchase month).
  */
-export function getContractMonthlyEquivalent(contract: Pick<Contract, 'monthlyValue' | 'billingCycle'>): number {
+export function getContractMonthlyEquivalent(
+  contract: Pick<Contract, 'monthlyValue' | 'billingCycle'> &
+    Partial<Pick<Contract, 'isVariable' | 'variableExpenses'>>
+): number {
+  if (contract.isVariable && contract.variableExpenses && contract.variableExpenses.length > 0) {
+    const latest = [...contract.variableExpenses].sort(
+      (a, b) => b.year * 12 + b.month - (a.year * 12 + a.month)
+    )[0];
+    if (latest) {
+      return Number(latest.value) || 0;
+    }
+  }
   const raw = Number(contract.monthlyValue) || 0;
   const divisor = getBillingCycleDivisor(contract.billingCycle);
   if (divisor === 0) return 0;
@@ -157,7 +204,7 @@ export function getContractMonthlyEquivalent(contract: Pick<Contract, 'monthlyVa
 
 /**
  * Returns the contract's cost in a specific (year, month 1..12).
- * - Respects variableExpenses when recorded for that (year, month).
+ * - Respects variableExpenses when recorded for that (year, month), or carries forward the last informed month.
  * - Respects startDate year (never fabricates historical costs before the contract started).
  * - Normalizes Trimestral (/3), Semestral (/6), Anual (/12).
  * - Treats 'Pagamento Único' as a 1x cost in its startDate month only.
@@ -165,10 +212,10 @@ export function getContractMonthlyEquivalent(contract: Pick<Contract, 'monthlyVa
 export function getContractCostInMonth(contract: Contract, year: number, month: number): number {
   if (contract.status !== 'Ativo') return 0;
 
-  // Explicit variable expense entry always takes precedence for that competence
+  // Explicit variable expense entry for exact (year, month) takes precedence
   if (contract.isVariable && contract.variableExpenses && contract.variableExpenses.length > 0) {
-    const exp = contract.variableExpenses.find((e) => e.month === month && e.year === year);
-    if (exp) return Number(exp.value) || 0;
+    const exact = contract.variableExpenses.find((e) => e.month === month && e.year === year);
+    if (exact) return Number(exact.value) || 0;
   }
 
   const start = parseFlexibleDate(contract.startDate);
@@ -201,7 +248,16 @@ export function getContractCostInMonth(contract: Contract, year: number, month: 
     }
   }
 
-  return getContractMonthlyEquivalent(contract);
+  // If variable and an earlier month was informed, carry forward the last informed value
+  const carriedVar = getVariableContractValueInMonth(contract, year, month);
+  if (carriedVar !== null) {
+    return carriedVar;
+  }
+
+  const baseRaw = Number(contract.monthlyValue) || 0;
+  const divisor = getBillingCycleDivisor(contract.billingCycle);
+  if (divisor === 0) return 0;
+  return baseRaw / divisor;
 }
 
 /**
@@ -222,6 +278,9 @@ export function getContractAnnualCost(contract: Contract, year: number): number 
 
   const start = parseFlexibleDate(contract.startDate);
   const startYear = start ? start.getFullYear() : null;
+  const hasVariableEntries = Boolean(
+    contract.isVariable && contract.variableExpenses && contract.variableExpenses.length > 0
+  );
   const hasVariableInYear = Boolean(
     contract.isVariable && contract.variableExpenses?.some((e) => e.year === year)
   );
@@ -230,8 +289,8 @@ export function getContractAnnualCost(contract: Contract, year: number): number 
     return 0;
   }
 
-  // Fast & exact calculation when there are no per-month variable overrides in `year`
-  if (!hasVariableInYear) {
+  // Fast & exact calculation only when there are no variable expense overrides at all
+  if (!hasVariableEntries) {
     const currentYear = new Date().getFullYear();
     if (year >= currentYear) {
       const divisor = getBillingCycleDivisor(contract.billingCycle);
